@@ -1,75 +1,70 @@
 # Publishing FolderSorter to winget
 
-winget supports single-binary CLI tools as `portable` installers, so no MSI or installer wrapper
-is required.
+FolderSorter is published to winget as **`AurghyadipKundu.FolderSorter`**. The
+manifests live in [`manifests/`](manifests) and use the Windows release zip as
+`InstallerType: zip` with `NestedInstallerType: portable`. The zip contains
+`foldersorter.exe` and `fsrtr.exe`, which winget exposes as the `foldersorter`
+and `fsrtr` command aliases.
 
-## 1. Build the release binary
+## Current submission
 
-```powershell
-cargo build --release --locked
-```
+- PackageIdentifier: `AurghyadipKundu.FolderSorter`
+- Version: `0.1.0`
+- Pull request: https://github.com/microsoft/winget-pkgs/pull/512081
+- Installer: `foldersorter-x86_64-pc-windows-msvc.zip` from the `v0.1.0` release
 
-The executable is `target\release\foldersorter.exe`.
-
-## 2. Publish a release
-
-Push a version tag (for example `v0.1.0`). The
-[Release workflow](../.github/workflows/release.yml) builds every platform's
-binary and attaches `foldersorter.exe` (plus `.zip` and `.tar.gz` archives) to
-the GitHub release. The direct download URL is then:
-
-```
-https://github.com/aurghya-0/foldersorter/releases/download/v0.1.0/foldersorter.exe
-```
-
-## 3. Generate the manifests
-
-Install [wingetcreate](https://github.com/microsoft/winget-create):
+Once the pull request is merged, install with:
 
 ```powershell
-winget install Microsoft.WingetCreate
+winget install AurghyadipKundu.FolderSorter
 ```
 
-Create the manifests from the release URL:
+## Publishing a new version
 
-```powershell
-wingetcreate new https://github.com/aurghya-0/foldersorter/releases/download/v0.1.0/foldersorter.exe
-```
+1. Bump `version` in `Cargo.toml` and push the matching tag (for example
+   `v0.1.1`). The
+   [Release workflow](../.github/workflows/release.yml) builds every platform
+   and attaches these assets to the GitHub release:
+   - `foldersorter-x86_64-pc-windows-msvc.zip` (contains `foldersorter.exe`,
+     `fsrtr.exe`, `README.md`, `LICENSE`)
+   - raw `foldersorter.exe` and `.tar.gz` archives for Linux and macOS
+2. Update the three manifests in [`manifests/`](manifests):
+   - set `PackageVersion` in all three files
+   - set `InstallerUrl` and `InstallerSha256` in
+     `AurghyadipKundu.FolderSorter.installer.yaml`:
 
-When prompted, use values such as:
+     ```powershell
+     (Get-FileHash .\foldersorter-x86_64-pc-windows-msvc.zip -Algorithm SHA256).Hash
+     ```
 
-| Field               | Value                                |
-| ------------------- | ------------------------------------ |
-| PackageIdentifier   | `<Publisher>.FolderSorter`           |
-| PackageVersion      | `0.1.0`                              |
-| InstallerType       | `portable`                           |
-| Commands            | `foldersorter`, `fsrtr`              |
-| License             | MIT                                  |
-| ShortDescription    | Organizes folders into month/year and file type folders |
+   Keep the `NestedInstallerFiles` entries so both commands remain available.
+3. Validate locally:
 
-`Commands` lets winget's portable installer expose both `foldersorter` and the
-short alias `fsrtr`.
+   ```powershell
+   winget validate --manifest winget\manifests
+   ```
 
-`wingetcreate` writes `manifests\<first-letter>\<Publisher>\FolderSorter\<Version>\` containing:
+   If local manifest installs are enabled
+   (`winget settings --enable LocalManifestFiles` as administrator), test with:
 
-- `<Publisher>.FolderSorter.yaml`
-- `<Publisher>.FolderSorter.installer.yaml`
-- `<Publisher>.FolderSorter.locale.en-US.yaml`
+   ```powershell
+   winget install --manifest winget\manifests
+   ```
 
-## 4. Validate and submit
+4. Submit a pull request to
+   [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs):
 
-```powershell
-winget validate manifests\<first-letter>\<Publisher>\FolderSorter\<Version>
-winget install --manifest manifests\<first-letter>\<Publisher>\FolderSorter\<Version>
-wingetcreate submit manifests\<first-letter>\<Publisher>\FolderSorter\<Version>
-```
+   ```powershell
+   winget install Microsoft.WingetCreate
+   wingetcreate submit -p "New package: AurghyadipKundu.FolderSorter version 0.1.1" winget\manifests
+   ```
 
-For later versions:
+   For updates to an existing package, `wingetcreate update` can also generate
+   the version bump and submission:
 
-```powershell
-wingetcreate update <Publisher>.FolderSorter --version 0.1.1 --urls <new-release-url> --submit
-```
+   ```powershell
+   wingetcreate update AurghyadipKundu.FolderSorter --version 0.1.1 --urls <release-zip-url> --submit
+   ```
 
-`wingetcreate submit` opens a pull request against
-[microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs); the package becomes installable via
-`winget install <Publisher>.FolderSorter` once it is merged.
+   After the winget-pkgs automation and moderator checks pass, the new version
+   becomes available through `winget install` / `winget upgrade`.
