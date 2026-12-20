@@ -2,9 +2,11 @@ pub mod classify;
 pub mod config;
 pub mod dates;
 pub mod execute;
+#[cfg(feature = "cli")]
 pub mod interactive;
 pub mod journal;
 pub mod plan;
 pub mod planfile;
 pub mod runner;
+#[cfg(feature = "cli")]
 pub mod tree;

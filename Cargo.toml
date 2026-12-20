@@ -6,12 +6,16 @@ description = "Organizes a folder into month/year and file type folders"
 license = "MIT"
 repository = "https://github.com/aurghya-0/foldersorter"
 
+[features]
+default = ["cli"]
+cli = ["dep:clap", "dep:console", "dep:dialoguer"]
+
 [dependencies]
 anyhow = "1"
 chrono = { version = "0.4", features = ["clock"] }
-clap = { version = "4", features = ["derive"] }
-console = "0.15"
-dialoguer = "0.11"
+clap = { version = "4", features = ["derive"], optional = true }
+console = { version = "0.15", optional = true }
+dialoguer = { version = "0.11", optional = true }
 kamadak-exif = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -20,3 +24,8 @@ toml = "0.8"
 
 [dev-dependencies]
 tempfile = "3"
+
+[[bin]]
+name = "foldersorter"
+path = "src/main.rs"
+required-features = ["cli"]

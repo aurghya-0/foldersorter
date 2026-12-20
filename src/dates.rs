@@ -1,12 +1,12 @@
 use chrono::{DateTime, Local, NaiveDateTime, TimeZone};
-use clap::ValueEnum;
 use exif::{In, Reader, Tag, Value};
 use std::fs;
 use std::io::BufReader;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
 pub enum DateSource {
     #[default]
     Modified,

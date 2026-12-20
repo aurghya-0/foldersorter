@@ -5,7 +5,6 @@ use crate::config::matches_ignore;
 use crate::dates::{DateSource, file_date};
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Local};
-use clap::ValueEnum;
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -13,7 +12,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
 pub enum DuplicatePolicy {
     #[default]
     Rename,

@@ -2,6 +2,7 @@ use chrono::{Local, TimeZone};
 use foldersorter::classify::{Category, FolderKind, Kind};
 use foldersorter::execute::execute_plan;
 use foldersorter::plan::{build_plan, is_month_label, month_label};
+#[cfg(feature = "cli")]
 use foldersorter::tree::{render_plan_tree, summary_counts};
 use std::fs::{self, FileTimes};
 use std::path::{Path, PathBuf};
@@ -250,6 +251,7 @@ fn rejects_destination_nested_inside_source_subfolder() {
     assert!(error.to_string().contains("must not be nested"));
 }
 
+#[cfg(feature = "cli")]
 #[test]
 fn renders_tree_and_summary_in_order() {
     let dir = tempdir().unwrap();
