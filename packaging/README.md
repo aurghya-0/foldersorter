@@ -12,6 +12,7 @@ listed below.
 | macOS    | MacPorts  | [macports/Portfile](macports/Portfile) |
 | Linux    | apt       | [debian/build-deb.sh](debian/build-deb.sh) |
 | Linux    | snap      | [snap/snapcraft.yaml](../snap/snapcraft.yaml) |
+| Any      | npm       | [npm/README.md](../npm/README.md) |
 
 ## 0. Tag a release first
 
