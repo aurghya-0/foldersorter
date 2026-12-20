@@ -33,25 +33,51 @@ runs:
 node npm/publish.mjs --binaries dist/binaries --provenance
 ```
 
-Provenance uses GitHub OIDC, so the job needs `id-token: write` (already set)
-and the repository must be public.
+The job uses **npm Trusted Publishing** through GitHub OIDC: no npm token is
+stored in GitHub. It needs `id-token: write` (already set), a public repository,
+and npm 11.5 or newer (the workflow installs the latest npm).
 
 ### One-time setup
 
-1. Create an npm account or log in, and make sure the `foldersorter` name is
-   available:
+1. Create an npm account, verify your email, and confirm the `foldersorter`
+   name is available:
 
    ```sh
    npm login
    npm view foldersorter version   # 404 means the name is free
    ```
 
-2. Create an npm automation token (or a granular token with publish access to
-   the `foldersorter` packages) and add it to the repository secrets as
-   `NPM_TOKEN`.
+2. Trusted publishing is configured per existing package. For the very first
+   publish, publish all packages once from your machine with an interactive
+   login (npm asks for 2FA when needed; no long-lived token is stored in
+   GitHub):
 
-The first release creates the packages on npm. Later releases need the same
-token.
+   ```sh
+   # Unpack the release binaries into dist/binaries first (see below).
+   npm login
+   node npm/publish.mjs --binaries dist/binaries
+   ```
+
+3. Configure GitHub Actions as a trusted publisher for every package. Either
+   use the npm website (package → Settings → Trusted publishing → GitHub
+   Actions, owner `aurghya-0`, repository `foldersorter`, workflow
+   `release.yml`) or the CLI:
+
+   ```sh
+   for package in \
+     foldersorter-win32-x64 foldersorter-linux-x64 foldersorter-linux-arm64 \
+     foldersorter-darwin-x64 foldersorter-darwin-arm64 foldersorter; do
+     npm trust github "$package" \
+       --file release.yml \
+       --repo aurghya-0/foldersorter \
+       --allow-publish
+   done
+   ```
+
+   Verify with `npm trust list foldersorter`.
+
+4. Revoke any long-lived npm tokens you created earlier. The release workflow
+   no longer uses `NPM_TOKEN`.
 
 ## Publishing manually
 

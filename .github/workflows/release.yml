@@ -127,8 +127,10 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-          registry-url: https://registry.npmjs.org
+          node-version: 24
+
+      - name: Ensure npm supports trusted publishing
+        run: npm install -g npm@latest
 
       - name: Download release binaries
         uses: actions/download-artifact@v8
@@ -151,5 +153,3 @@ jobs:
 
       - name: Publish to npm
         run: node npm/publish.mjs --binaries dist/binaries --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
