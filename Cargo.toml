@@ -1,6 +1,6 @@
 [package]
 name = "foldersorter"
-version = "0.1.1"
+version = "0.1.3"
 edition = "2024"
 description = "Organizes a folder into month/year and file type folders"
 license = "MIT"

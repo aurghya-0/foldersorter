@@ -237,6 +237,11 @@ for (const item of targets) {
     files: ["bin"],
     preferUnplugged: true,
   });
+  copyFileSync(path.join(repoRoot, "LICENSE"), path.join(directory, "LICENSE"));
+  writeFileSync(
+    path.join(directory, "README.md"),
+    `# ${name}\n\nPlatform binary for [${mainPackageName}](https://www.npmjs.com/package/${mainPackageName}).\n\nInstall \`${mainPackageName}\` instead of this package.\n`,
+  );
 
   staged.push({ name, directory });
 }
@@ -289,6 +294,8 @@ writeJson(path.join(mainDirectory, "package.json"), {
   optionalDependencies,
   keywords: ["foldersorter", "file-organizer", "cli", "rust"],
 });
+copyFileSync(path.join(repoRoot, "README.md"), path.join(mainDirectory, "README.md"));
+copyFileSync(path.join(repoRoot, "LICENSE"), path.join(mainDirectory, "LICENSE"));
 staged.push({ name: mainPackageName, directory: mainDirectory });
 
 console.log(`Staged ${staged.length} package(s) for version ${version}:`);
