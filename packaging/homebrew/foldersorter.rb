@@ -1,4 +1,4 @@
-# Formula for FolderSorter (macOS and Linuxbrew), pinned to v0.1.0.
+# Formula for FolderSorter (macOS and Linuxbrew), pinned to v0.1.3.
 #
 # For a new version update `url` and recompute the digest:
 #   curl -L -s https://github.com/aurghya-0/foldersorter/archive/refs/tags/<tag>.tar.gz | shasum -a 256
@@ -13,8 +13,8 @@
 class Foldersorter < Formula
   desc "Organize folders by month/year and file type"
   homepage "https://github.com/aurghya-0/foldersorter"
-  url "https://github.com/aurghya-0/foldersorter/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "a4829737ca8728cc78bcce41703a10a4008e340aca18a171c39dc55310e48af2"
+  url "https://github.com/aurghya-0/foldersorter/archive/refs/tags/v0.1.3.tar.gz"
+  sha256 "d3b3b3128b82159473e2dc31abd485c0b72e27057cd57a7ae688c3b405b4bb06"
   license "MIT"
   head "https://github.com/aurghya-0/foldersorter.git", branch: "main"
 
