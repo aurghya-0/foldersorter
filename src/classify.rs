@@ -1,6 +1,6 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Category {
@@ -77,6 +77,22 @@ impl Category {
     pub fn rank(self) -> u8 {
         self.index() as u8
     }
+
+    pub fn from_name(value: &str) -> Option<Self> {
+        let normalized = value.trim().to_lowercase().replace([' ', '-', '_'], "");
+        match normalized.as_str() {
+            "documents" | "document" | "docs" => Some(Category::Documents),
+            "images" | "image" => Some(Category::Images),
+            "videos" | "video" => Some(Category::Videos),
+            "audio" => Some(Category::Audio),
+            "setupfiles" | "setup" | "installers" | "installer" => Some(Category::SetupFiles),
+            "apps" | "app" | "applications" => Some(Category::Apps),
+            "archives" | "archive" => Some(Category::Archives),
+            "code" => Some(Category::Code),
+            "other" | "misc" => Some(Category::Other),
+            _ => None,
+        }
+    }
 }
 
 pub const KNOWN_DIR_LABELS: &[&str] = &[
@@ -133,14 +149,48 @@ impl Kind {
             Kind::Folder(FolderKind::Empty) => (2, 1),
         }
     }
+
+    pub fn from_label(label: &str) -> Option<Self> {
+        for category in [
+            Category::Documents,
+            Category::Images,
+            Category::Videos,
+            Category::Audio,
+            Category::SetupFiles,
+            Category::Apps,
+            Category::Archives,
+            Category::Code,
+            Category::Other,
+        ] {
+            if label == category.file_dir() {
+                return Some(Kind::File(category));
+            }
+            if label == category.folder_dir() {
+                return Some(Kind::Folder(FolderKind::Single(category)));
+            }
+        }
+        match label {
+            "Mixed Folder" => Some(Kind::Folder(FolderKind::Mixed)),
+            "Empty Folder" => Some(Kind::Folder(FolderKind::Empty)),
+            _ => None,
+        }
+    }
 }
 
 pub fn classify_file_name(name: &str) -> Category {
+    classify_file_name_with(name, &HashMap::new())
+}
+
+pub fn classify_file_name_with(name: &str, custom: &HashMap<String, Category>) -> Category {
     let lower = name.to_lowercase();
     let extension = Path::new(&lower)
         .extension()
         .and_then(|ext| ext.to_str())
         .unwrap_or("");
+
+    if let Some(category) = custom.get(extension) {
+        return *category;
+    }
 
     match extension {
         "pdf" | "doc" | "docx" | "txt" | "rtf" | "odt" | "ods" | "odp" | "xls" | "xlsx" | "csv"
@@ -216,6 +266,10 @@ fn is_executable_file(_entry: &fs::DirEntry) -> bool {
 }
 
 pub fn classify_folder(path: &Path) -> FolderKind {
+    classify_folder_with(path, &HashMap::new())
+}
+
+pub fn classify_folder_with(path: &Path, custom: &HashMap<String, Category>) -> FolderKind {
     let mut counts = [0usize; CATEGORY_COUNT];
     let mut direct_has_setup = false;
     let mut direct_has_app = false;
@@ -237,7 +291,7 @@ pub fn classify_folder(path: &Path) -> FolderKind {
             } else if file_type.is_file() {
                 let name = entry.file_name().to_string_lossy().to_string();
                 let executable = is_executable_name(&name) || is_executable_file(&entry);
-                let category = classify_file_name(&name);
+                let category = classify_file_name_with(&name, custom);
                 let category = if category == Category::Other && executable {
                     Category::Apps
                 } else {
@@ -282,43 +336,6 @@ pub fn classify_folder(path: &Path) -> FolderKind {
     } else {
         FolderKind::Mixed
     }
-}
-
-pub fn folder_latest_modified(path: &Path) -> SystemTime {
-    let mut latest: Option<SystemTime> = None;
-    let mut stack: Vec<PathBuf> = vec![path.to_path_buf()];
-
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if file_type.is_symlink() {
-                continue;
-            }
-            if file_type.is_dir() {
-                stack.push(entry.path());
-            } else if file_type.is_file()
-                && let Ok(modified) = entry.metadata().and_then(|meta| meta.modified())
-            {
-                latest = Some(match latest {
-                    Some(current) => current.max(modified),
-                    None => modified,
-                });
-            }
-        }
-    }
-
-    latest
-        .or_else(|| {
-            fs::metadata(path)
-                .ok()
-                .and_then(|meta| meta.modified().ok())
-        })
-        .unwrap_or_else(SystemTime::now)
 }
 
 #[cfg(test)]

@@ -147,6 +147,7 @@ pub fn print_preview(plan: &SortPlan) {
     }
     println!();
     print_summary(plan);
+    print_duplicate_notes(plan);
 }
 
 pub fn print_found(plan: &SortPlan) {
@@ -159,6 +160,44 @@ pub fn print_found(plan: &SortPlan) {
     println!("  {}", style(plan.source_root.display()).dim());
     println!();
     print_summary(plan);
+    print_duplicate_notes(plan);
+}
+
+pub fn print_duplicate_notes(plan: &SortPlan) {
+    if !plan.deduped.is_empty() {
+        println!();
+        println!(
+            "  {} {}",
+            style("Duplicates to remove").bold(),
+            style(format!("({})", plan.deduped.len())).cyan().bold()
+        );
+        for item in &plan.deduped {
+            println!(
+                "  {} {} {}",
+                style("•").cyan(),
+                item.source.display(),
+                style(format!("· identical to {}", item.existing.display())).dim()
+            );
+        }
+    }
+    if !plan.skipped_duplicates.is_empty() {
+        println!();
+        println!(
+            "  {} {}",
+            style("Duplicates skipped").bold(),
+            style(format!("({})", plan.skipped_duplicates.len()))
+                .cyan()
+                .bold()
+        );
+        for item in &plan.skipped_duplicates {
+            println!(
+                "  {} {} {}",
+                style("•").cyan(),
+                item.source.display(),
+                style(format!("· identical to {}", item.existing.display())).dim()
+            );
+        }
+    }
 }
 
 pub fn print_nothing_to_sort(plan: &SortPlan) {

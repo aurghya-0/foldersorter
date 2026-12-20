@@ -1,12 +1,44 @@
 use crate::classify::{
-    Category, KNOWN_DIR_LABELS, Kind, classify_file_name, classify_folder, folder_latest_modified,
+    Category, KNOWN_DIR_LABELS, Kind, classify_file_name_with, classify_folder_with,
 };
+use crate::config::matches_ignore;
+use crate::dates::{DateSource, file_date, folder_latest_date};
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Local};
-use std::collections::HashSet;
+use clap::ValueEnum;
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default)]
+pub enum DuplicatePolicy {
+    #[default]
+    Rename,
+    Skip,
+    Dedupe,
+}
+
+impl DuplicatePolicy {
+    pub fn from_config(value: &str) -> Option<Self> {
+        match value.trim().to_lowercase().as_str() {
+            "rename" | "keep" | "both" => Some(DuplicatePolicy::Rename),
+            "skip" | "ignore" | "leave" => Some(DuplicatePolicy::Skip),
+            "dedupe" | "deduplicate" | "trash" | "remove" => Some(DuplicatePolicy::Dedupe),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct PlanOptions {
+    pub extensions: HashMap<String, Category>,
+    pub ignore: Vec<String>,
+    pub date: DateSource,
+    pub duplicates: DuplicatePolicy,
+}
 
 #[derive(Debug, Clone)]
 pub struct PlannedMove {
@@ -18,13 +50,37 @@ pub struct PlannedMove {
 }
 
 #[derive(Debug, Clone)]
+pub struct PlannedDedupe {
+    pub source: PathBuf,
+    pub existing: PathBuf,
+}
+
+#[derive(Debug, Clone)]
+pub struct SkippedDuplicate {
+    pub source: PathBuf,
+    pub existing: PathBuf,
+}
+
+#[derive(Debug, Clone)]
 pub struct SortPlan {
     pub source_root: PathBuf,
     pub dest_root: PathBuf,
     pub moves: Vec<PlannedMove>,
+    pub deduped: Vec<PlannedDedupe>,
+    pub skipped_duplicates: Vec<SkippedDuplicate>,
+}
+
+impl SortPlan {
+    pub fn is_empty(&self) -> bool {
+        self.moves.is_empty() && self.deduped.is_empty() && self.skipped_duplicates.is_empty()
+    }
 }
 
 pub fn build_plan(source: &Path, dest: &Path) -> Result<SortPlan> {
+    build_plan_with(source, dest, &PlanOptions::default())
+}
+
+pub fn build_plan_with(source: &Path, dest: &Path, options: &PlanOptions) -> Result<SortPlan> {
     let source_root = std::path::absolute(source)
         .with_context(|| format!("failed to resolve path {}", source.display()))?;
     let dest_root = std::path::absolute(dest)
@@ -58,7 +114,10 @@ pub fn build_plan(source: &Path, dest: &Path) -> Result<SortPlan> {
     };
 
     let mut reserved: HashSet<String> = HashSet::new();
+    let mut planned: HashMap<String, PlannedPlacement> = HashMap::new();
     let mut moves: Vec<PlannedMove> = Vec::new();
+    let mut deduped: Vec<PlannedDedupe> = Vec::new();
+    let mut skipped_duplicates: Vec<SkippedDuplicate> = Vec::new();
 
     let mut children: Vec<fs::DirEntry> = fs::read_dir(&source_root)
         .with_context(|| format!("failed to read {}", source_root.display()))?
@@ -74,6 +133,9 @@ pub fn build_plan(source: &Path, dest: &Path) -> Result<SortPlan> {
         if skip_entry_name.as_deref() == Some(lower_name.as_str()) {
             continue;
         }
+        if matches_ignore(&name, &options.ignore) {
+            continue;
+        }
 
         let Ok(file_type) = entry.file_type() else {
             continue;
@@ -86,42 +148,152 @@ pub fn build_plan(source: &Path, dest: &Path) -> Result<SortPlan> {
         }
 
         let (modified, kind) = if is_dir {
-            let modified = folder_latest_modified(&path);
+            let modified = folder_latest_date(&path, options.date);
             let kind = if is_app_bundle_name(&name) {
                 Kind::File(Category::Apps)
             } else {
-                Kind::Folder(classify_folder(&path))
+                Kind::Folder(classify_folder_with(&path, &options.extensions))
             };
             (modified, kind)
         } else {
-            let modified = entry
-                .metadata()
-                .ok()
-                .and_then(|meta| meta.modified().ok())
-                .unwrap_or_else(SystemTime::now);
-            (modified, Kind::File(classify_file_name(&name)))
+            let metadata = entry.metadata().ok();
+            let modified = file_date(&path, metadata.as_ref(), options.date);
+            let kind = Kind::File(classify_file_name_with(&name, &options.extensions));
+            (modified, kind)
         };
 
         let month = month_label(modified);
         let parent = dest_root.join(&month).join(kind.label());
-        let final_name = unique_name(&name, is_dir, &parent, &reserved);
-        let destination = parent.join(&final_name);
-        reserved.insert(dest_key(&destination));
+        let resolution = resolve_destination(
+            &path,
+            &name,
+            is_dir,
+            &parent,
+            options.duplicates,
+            &reserved,
+            &planned,
+        );
 
-        moves.push(PlannedMove {
-            source: path,
-            destination,
-            month,
-            kind,
-            final_name,
-        });
+        match resolution {
+            Resolution::Name(final_name) => {
+                let destination = parent.join(&final_name);
+                let key = dest_key(&destination);
+                reserved.insert(key.clone());
+                planned.insert(
+                    key,
+                    PlannedPlacement {
+                        source: path.clone(),
+                        destination: destination.clone(),
+                    },
+                );
+                moves.push(PlannedMove {
+                    source: path,
+                    destination,
+                    month,
+                    kind,
+                    final_name,
+                });
+            }
+            Resolution::Skip(existing) => skipped_duplicates.push(SkippedDuplicate {
+                source: path,
+                existing,
+            }),
+            Resolution::Dedupe(existing) => deduped.push(PlannedDedupe {
+                source: path,
+                existing,
+            }),
+        }
     }
 
     Ok(SortPlan {
         source_root,
         dest_root,
         moves,
+        deduped,
+        skipped_duplicates,
     })
+}
+
+struct PlannedPlacement {
+    source: PathBuf,
+    destination: PathBuf,
+}
+
+enum Resolution {
+    Name(String),
+    Skip(PathBuf),
+    Dedupe(PathBuf),
+}
+
+fn resolve_destination(
+    source: &Path,
+    name: &str,
+    is_dir: bool,
+    parent: &Path,
+    policy: DuplicatePolicy,
+    reserved: &HashSet<String>,
+    planned: &HashMap<String, PlannedPlacement>,
+) -> Resolution {
+    let mut suffix = 0u32;
+    loop {
+        let candidate = if suffix == 0 {
+            name.to_string()
+        } else {
+            suffixed_name(name, suffix, is_dir)
+        };
+        let full = parent.join(&candidate);
+        let key = dest_key(&full);
+        let conflict: Option<(PathBuf, PathBuf)> = if reserved.contains(&key) {
+            planned
+                .get(&key)
+                .map(|placement| (placement.destination.clone(), placement.source.clone()))
+        } else if fs::symlink_metadata(&full).is_ok() {
+            Some((full.clone(), full.clone()))
+        } else {
+            None
+        };
+
+        let Some((existing_path, existing_source)) = conflict else {
+            return Resolution::Name(candidate);
+        };
+
+        if policy != DuplicatePolicy::Rename && !is_dir && files_identical(source, &existing_source)
+        {
+            return match policy {
+                DuplicatePolicy::Skip => Resolution::Skip(existing_path),
+                DuplicatePolicy::Dedupe => Resolution::Dedupe(existing_path),
+                DuplicatePolicy::Rename => unreachable!(),
+            };
+        }
+        suffix += 1;
+    }
+}
+
+pub fn files_identical(first: &Path, second: &Path) -> bool {
+    let (Ok(first_meta), Ok(second_meta)) = (fs::metadata(first), fs::metadata(second)) else {
+        return false;
+    };
+    if !first_meta.is_file() || !second_meta.is_file() || first_meta.len() != second_meta.len() {
+        return false;
+    }
+    match (hash_file(first), hash_file(second)) {
+        (Ok(first_hash), Ok(second_hash)) => first_hash == second_hash,
+        _ => false,
+    }
+}
+
+fn hash_file(path: &Path) -> std::io::Result<[u8; 32]> {
+    let mut file = fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = file.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(hasher.finalize().into())
 }
 
 pub fn month_label(time: SystemTime) -> String {
@@ -173,22 +345,6 @@ fn looks_organized(dir: &Path) -> bool {
         }
     }
     false
-}
-
-fn unique_name(original: &str, is_dir: bool, parent: &Path, reserved: &HashSet<String>) -> String {
-    let mut suffix = 0u32;
-    loop {
-        let candidate = if suffix == 0 {
-            original.to_string()
-        } else {
-            suffixed_name(original, suffix, is_dir)
-        };
-        let full = parent.join(&candidate);
-        if !reserved.contains(&dest_key(&full)) && fs::symlink_metadata(&full).is_err() {
-            return candidate;
-        }
-        suffix += 1;
-    }
 }
 
 fn suffixed_name(name: &str, suffix: u32, is_dir: bool) -> String {
@@ -245,5 +401,25 @@ fn relative_parts(child: &Path, parent: &Path) -> Vec<String> {
             .map(|component| component.as_os_str().to_string_lossy().to_string())
             .collect(),
         Err(_) => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn finds_identical_files_by_content() {
+        let dir = tempdir().unwrap();
+        let first = dir.path().join("first.txt");
+        let second = dir.path().join("second.txt");
+        let third = dir.path().join("third.txt");
+        fs::write(&first, b"same bytes").unwrap();
+        fs::write(&second, b"same bytes").unwrap();
+        fs::write(&third, b"different!").unwrap();
+
+        assert!(files_identical(&first, &second));
+        assert!(!files_identical(&first, &third));
     }
 }

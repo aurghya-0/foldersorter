@@ -1,8 +1,8 @@
 # FolderSorter
 
 A cross-platform command-line tool written in Rust for Windows, macOS, and Linux that organizes a folder by **month/year** and **file type**.
-Each item lands in `YYYY-MM/<Category>/<item>`, using its modification month (files) or latest content
-modification month (folders).
+Each item lands in `YYYY-MM/<Category>/<item>`, using its modification month by default
+(configurable with `--date`) or the latest content date (folders).
 
 ![FolderSorter dry-run preview](assets/screenshot.png)
 
@@ -29,10 +29,16 @@ Installed packages expose both `foldersorter` and the short alias `fsrtr`
 One command:
 
 ```sh
-foldersorter sort <PATH>               # sort in place
-foldersorter sort <PATH> --show-tree   # print the planned tree, then sort
-foldersorter sort <PATH> --dry-run     # print the planned tree, move nothing
-foldersorter sort <PATH> --dest <DIR>  # sort into a different folder
+foldersorter sort <PATH>                          # sort in place
+foldersorter sort <PATH> --show-tree              # print the planned tree, then sort
+foldersorter sort <PATH> --dry-run                # print the planned tree, move nothing
+foldersorter sort <PATH> --dest <DIR>             # sort into a different folder
+foldersorter sort <PATH> --date exif              # modified | created | exif
+foldersorter sort <PATH> --duplicates skip        # rename | skip | dedupe
+foldersorter sort <PATH> --plan-out plan.json     # save the plan as JSON
+foldersorter sort <PATH> --json                   # machine-readable output
+foldersorter apply plan.json [--dry-run] [--json] # apply a saved plan
+foldersorter undo [last] [--dry-run] [--json]     # undo the most recent run
 ```
 
 Interactive mode (run with no arguments, or `foldersorter interactive [PATH]`, alias `foldersorter i [PATH]`):
@@ -40,7 +46,7 @@ Interactive mode (run with no arguments, or `foldersorter interactive [PATH]`, a
 ```sh
 foldersorter
 foldersorter interactive <PATH> --dest <DIR>
-foldersorter i <PATH> --dest <DIR>
+foldersorter i <PATH> --dest <DIR> --date created --duplicates dedupe
 ```
 
 For manual installs from source, create the same alias yourself, e.g.
@@ -55,6 +61,75 @@ Interactive mode asks for the folder, shows the planned counts, and lets you:
 
 Terminal output is colorized (cyan accents, dim secondary text, green/red status marks) and
 automatically falls back to plain text when output is piped or redirected.
+
+## Plans and automation
+
+- `--plan-out plan.json` writes the planned moves, duplicates, and skipped duplicates before
+  execution (works with `--dry-run` too).
+- `foldersorter apply plan.json` replays a saved plan. It refuses to overwrite a destination that
+  appeared after planning, and re-verifies identical content before removing a duplicate.
+- `--json` on `sort`, `apply`, and `undo` prints JSON instead of styled text (especially useful
+  with `--dry-run` for automation).
+
+## Undo journal
+
+Every applied sort or plan run is recorded in `~/.config/foldersorter/journal.json` (override the
+config directory with `FOLDERSORTER_CONFIG_DIR`). Undo moves files back, removes now-empty
+month/category folders, and restores deduplicated files from the trash.
+
+```sh
+foldersorter undo           # same as: foldersorter undo last
+foldersorter undo 2         # second most recent undoable run (1 = newest)
+foldersorter undo --dry-run # preview restore without changing files
+```
+
+If an original path is occupied or a moved item was removed, those entries stay in the journal so
+you can fix the conflict and run undo again.
+
+## Duplicate handling
+
+When the destination already contains a file with the same name, FolderSorter compares both files
+by SHA-256 hash and applies `--duplicates` (default `rename`):
+
+| Policy   | Identical content                                   | Different content      |
+| -------- | --------------------------------------------------- | ---------------------- |
+| `rename` | keep both as `name (1).ext`                         | rename and move it     |
+| `skip`   | leave the incoming file in place                    | rename and move it     |
+| `dedupe` | move the incoming file to `~/.config/foldersorter/trash/<run-id>/` | rename and move it |
+
+Deduplicated files stay recoverable with `foldersorter undo` until you delete the trash directory.
+Directory name conflicts always use `name (1)`.
+
+## Date sources
+
+`--date modified | created | exif` chooses the date used for the month folder (default `modified`).
+`created` falls back to modified time where the platform or filesystem does not expose a creation
+time. `exif` reads DateTimeOriginal / DateTimeDigitized / DateTime from JPEG, TIFF, HEIC/HEIF, and
+WebP photos, falling back to modified time when no EXIF date is present.
+
+## Configuration
+
+Create `~/.config/foldersorter/config.toml` (override the directory with `FOLDERSORTER_CONFIG_DIR`):
+
+```toml
+ignore = [".git", "node_modules", "Thumbs.db", "*.tmp"]
+
+[extensions]
+"foo" = "Images"
+
+[defaults]
+date = "modified"      # modified | created | exif
+duplicates = "rename"  # rename | skip | dedupe
+show_tree = false
+dry_run = false
+```
+
+- `ignore` must appear before the first `[table]` header. Patterns support `*` and `?` and match
+  top-level entry names case-insensitively.
+- `[extensions]` maps extensions (without the dot) to Documents, Images, Videos, Audio, Setup Files,
+  Apps, Archives, Code, or Other. Custom mappings take priority over built-in rules.
+- `[defaults]` sets command defaults. CLI flags override them; use `--no-show-tree` or
+  `--no-dry-run` to disable a boolean enabled in config.
 
 ## Classification
 
@@ -86,8 +161,10 @@ Notes:
 
 - Month-year folders already present at the source root with organized category subfolders are skipped
   on in-place runs, so repeated runs are safe and only move new loose items.
-- Name conflicts are resolved by adding ` (1)`, ` (2)`, ... before the extension (or after the folder name).
-- Moves fall back to copy + delete when a rename crosses drives or volumes.
+- Name conflicts default to adding ` (1)`, ` (2)`, ... before the extension (or after the folder
+  name); see Duplicate handling for `skip` and `dedupe`.
+- Moves fall back to copy + delete when a rename crosses drives or volumes, preserving copied file
+  timestamps.
 
 ## Build
 

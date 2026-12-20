@@ -1,5 +1,4 @@
-use crate::execute::execute_plan;
-use crate::plan::{SortPlan, build_plan};
+use crate::plan::{PlanOptions, SortPlan, build_plan_with};
 use crate::tree::{item_count, print_found, print_nothing_to_sort, print_preview};
 use anyhow::Result;
 use console::{Style, style};
@@ -8,7 +7,7 @@ use dialoguer::{Confirm, Input, Select};
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
-pub fn run(path: Option<PathBuf>, dest: Option<PathBuf>) -> Result<()> {
+pub fn run(path: Option<PathBuf>, dest: Option<PathBuf>, plan_options: PlanOptions) -> Result<()> {
     print_banner();
     let prompt_theme = theme();
 
@@ -24,7 +23,7 @@ pub fn run(path: Option<PathBuf>, dest: Option<PathBuf>) -> Result<()> {
     };
     let dest = dest.unwrap_or_else(|| source.clone());
 
-    let plan = match build_plan(&source, &dest) {
+    let plan = match build_plan_with(&source, &dest, &plan_options) {
         Ok(plan) => plan,
         Err(error) => {
             println!(
@@ -36,7 +35,7 @@ pub fn run(path: Option<PathBuf>, dest: Option<PathBuf>) -> Result<()> {
         }
     };
 
-    if plan.moves.is_empty() {
+    if plan.is_empty() {
         print_nothing_to_sort(&plan);
         return Ok(());
     }
@@ -64,15 +63,12 @@ pub fn run(path: Option<PathBuf>, dest: Option<PathBuf>) -> Result<()> {
         Err(error) => return Err(error.into()),
     };
 
+    let prompt = format!("{}?", plan_action(plan_action_parts(&plan)));
     match choice {
         0 => {
             print_preview(&plan);
             println!();
-            if confirm(
-                &prompt_theme,
-                &format!("Move {}?", item_count(plan.moves.len())),
-                true,
-            )? {
+            if confirm(&prompt_theme, &prompt, true)? {
                 perform(&plan);
             } else {
                 print_cancelled();
@@ -89,11 +85,7 @@ pub fn run(path: Option<PathBuf>, dest: Option<PathBuf>) -> Result<()> {
         }
         2 => {
             println!();
-            if confirm(
-                &prompt_theme,
-                &format!("Move {}?", item_count(plan.moves.len())),
-                true,
-            )? {
+            if confirm(&prompt_theme, &prompt, true)? {
                 perform(&plan);
             } else {
                 print_cancelled();
@@ -103,6 +95,40 @@ pub fn run(path: Option<PathBuf>, dest: Option<PathBuf>) -> Result<()> {
     }
 
     Ok(())
+}
+
+fn plan_action_parts(plan: &SortPlan) -> Vec<String> {
+    let mut parts = Vec::new();
+    if !plan.moves.is_empty() {
+        parts.push(format!("Move {}", item_count(plan.moves.len())));
+    }
+    if !plan.deduped.is_empty() {
+        let count = plan.deduped.len();
+        parts.push(format!(
+            "Remove {} identical duplicate{}",
+            count,
+            if count == 1 { "" } else { "s" }
+        ));
+    }
+    if parts.is_empty() {
+        parts.push("Apply plan".to_string());
+    }
+    parts
+}
+
+fn plan_action(parts: Vec<String>) -> String {
+    match parts.as_slice() {
+        [single] => single.clone(),
+        [first, rest @ ..] => {
+            let mut text = first.clone();
+            for part in rest {
+                text.push_str(" and ");
+                text.push_str(part);
+            }
+            text
+        }
+        [] => "Apply plan".to_string(),
+    }
 }
 
 fn print_banner() {
@@ -194,14 +220,45 @@ fn print_cancelled() {
 }
 
 fn perform(plan: &SortPlan) {
-    let report = execute_plan(plan);
+    let journal_path = crate::config::journal_path();
+    let config_dir = crate::config::config_dir();
+    let outcome = crate::runner::execute_plan_and_journal(plan, &journal_path, &config_dir);
+    let report = outcome.report;
+
     println!();
-    println!(
-        "  {} {} in {}",
-        style("✓").green().bold(),
-        style(format!("Moved {}", item_count(report.moved))).bold(),
-        style(plan.dest_root.display()).dim()
-    );
+    if report.moved > 0 || report.deduped == 0 {
+        println!(
+            "  {} {} in {}",
+            style("✓").green().bold(),
+            style(format!("Moved {}", item_count(report.moved))).bold(),
+            style(plan.dest_root.display()).dim()
+        );
+    }
+    if report.deduped > 0 {
+        println!(
+            "  {} {}",
+            style("✓").green().bold(),
+            style(format!(
+                "Removed {} identical duplicate{} (recoverable with foldersorter undo)",
+                report.deduped,
+                if report.deduped == 1 { "" } else { "s" }
+            ))
+            .bold()
+        );
+    }
+    if !plan.skipped_duplicates.is_empty() {
+        let count = plan.skipped_duplicates.len();
+        println!(
+            "  {} {}",
+            style("•").cyan().bold(),
+            style(format!(
+                "Skipped {} identical duplicate{}",
+                count,
+                if count == 1 { "" } else { "s" }
+            ))
+            .dim()
+        );
+    }
     for (path, error) in &report.failures {
         eprintln!("  {} {}: {error}", style("✗").red().bold(), path.display());
     }
@@ -210,11 +267,18 @@ fn perform(plan: &SortPlan) {
             "  {} {}",
             style("!").yellow().bold(),
             style(format!(
-                "{} of {} moves failed.",
+                "{} of {} operations failed.",
                 report.failures.len(),
-                plan.moves.len()
+                plan.moves.len() + plan.deduped.len()
             ))
             .yellow()
+        );
+    }
+    if let Some(error) = &outcome.journal_error {
+        eprintln!(
+            "  {} {}",
+            style("!").yellow().bold(),
+            style(format!("Undo journal not saved: {error}")).yellow()
         );
     }
 }
