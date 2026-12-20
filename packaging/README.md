@@ -36,9 +36,9 @@ The formula builds from the GitHub source archive with Homebrew's Rust support,
 so it works on both macOS and Linuxbrew. It installs `foldersorter` plus an
 `fsrtr` symlink in the same bin directory.
 
-1. Tag the release (`v0.1.0` matches the formula's `url` and `head`). Replace
-   `SHA256` in `packaging/homebrew/foldersorter.rb` with the source tarball
-   digest:
+1. For a new release, update the `url` tag in
+   `packaging/homebrew/foldersorter.rb` and replace `sha256` with the source
+   tarball digest (`v0.1.0` is already filled):
 
      ```sh
      curl -L -s https://github.com/aurghya-0/foldersorter/archive/refs/tags/v0.1.0.tar.gz | shasum -a 256
@@ -65,10 +65,10 @@ skeleton with `brew create --rust <tarball-url>`.
 The port uses the standard `cargo` and `github` PortGroups and installs both
 `foldersorter` and the `fsrtr` symlink.
 
-1. Tag the release and update the tag/version in
-   `packaging/macports/Portfile` if needed. Replace the source archive
-   checksums (`rmd160`, `sha256`, `size`) with the values from the tagged
-   release tarball:
+1. For a new release, update the version/tag in
+   `packaging/macports/Portfile` and replace the source archive checksums
+   (`v0.1.0` is already filled) with the values from the tagged release
+   tarball:
 
      ```sh
      curl -L -O https://github.com/aurghya-0/foldersorter/archive/refs/tags/v0.1.0.tar.gz

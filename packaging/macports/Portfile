@@ -18,9 +18,9 @@ long_description    {*}${description}. FolderSorter moves files and folders \
                     modes.
 
 checksums           ${distname}${extract.suffix} \
-                    rmd160  REPLACE_WITH_RMD160 \
-                    sha256  REPLACE_WITH_SHA256 \
-                    size    REPLACE_WITH_SIZE
+                    rmd160  bf5b4c580407b0d6eb322def8a37e6bd45c73136 \
+                    sha256  a4829737ca8728cc78bcce41703a10a4008e340aca18a171c39dc55310e48af2 \
+                    size    133894
 
 categories          sysutils
 installs_libs       no

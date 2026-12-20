@@ -1,9 +1,7 @@
-# Template Homebrew formula for FolderSorter (macOS and Linuxbrew).
+# Formula for FolderSorter (macOS and Linuxbrew), pinned to v0.1.0.
 #
-# Before installing:
-#   1. Tag a release (for example v0.1.0) with the source archive.
-#   2. Replace SHA256 with the tarball digest:
-#        curl -L -s https://github.com/aurghya-0/foldersorter/archive/refs/tags/v0.1.0.tar.gz | shasum -a 256
+# For a new version update `url` and recompute the digest:
+#   curl -L -s https://github.com/aurghya-0/foldersorter/archive/refs/tags/<tag>.tar.gz | shasum -a 256
 #
 # Local install:
 #   brew install --formula ./packaging/homebrew/foldersorter.rb
@@ -16,7 +14,7 @@ class Foldersorter < Formula
   desc "Organize folders by month/year and file type"
   homepage "https://github.com/aurghya-0/foldersorter"
   url "https://github.com/aurghya-0/foldersorter/archive/refs/tags/v0.1.0.tar.gz"
-  sha256 "SHA256"
+  sha256 "a4829737ca8728cc78bcce41703a10a4008e340aca18a171c39dc55310e48af2"
   license "MIT"
   head "https://github.com/aurghya-0/foldersorter.git", branch: "main"
 
