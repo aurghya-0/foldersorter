@@ -1,0 +1,12 @@
+node_modules/
+dist/
+
+# Rust build output for the standalone app workspace
+target/
+
+# Tauri-generated schema files
+src-tauri/gen/schemas/
+
+# Vite / editor noise
+*.local
+.vite/
