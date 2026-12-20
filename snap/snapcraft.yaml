@@ -1,7 +1,7 @@
 name: foldersorter
 title: FolderSorter
 base: core24
-version: "0.1.0"
+version: "0.1.1"
 summary: Organize folders by month/year and file type
 description: |
   FolderSorter organizes a folder into YYYY-MM/<Category> folders using each
