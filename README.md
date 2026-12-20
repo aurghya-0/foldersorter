@@ -39,6 +39,7 @@ foldersorter sort <PATH> --plan-out plan.json     # save the plan as JSON
 foldersorter sort <PATH> --json                   # machine-readable output
 foldersorter apply plan.json [--dry-run] [--json] # apply a saved plan
 foldersorter undo [last] [--dry-run] [--json]     # undo the most recent run
+foldersorter usage [PATH] [--json]                # space used per file category
 ```
 
 Interactive mode (run with no arguments, or `foldersorter interactive [PATH]`, alias `foldersorter i [PATH]`):
@@ -52,7 +53,8 @@ foldersorter i <PATH> --dest <DIR> --date created --duplicates dedupe
 For manual installs from source, create the same alias yourself, e.g.
 `ln -s foldersorter ~/.local/bin/fsrtr` (or copy the binary to `fsrtr.exe` on Windows).
 
-Interactive mode asks for the folder, shows the planned counts, and lets you:
+Interactive mode asks for the folder, shows how much space each file category uses
+(the same breakdown as `foldersorter usage`), shows the planned counts, and lets you:
 
 - show the tree preview, then confirm and sort
 - show the tree preview only
@@ -70,6 +72,13 @@ automatically falls back to plain text when output is piped or redirected.
   appeared after planning, and re-verifies identical content before removing a duplicate.
 - `--json` on `sort`, `apply`, and `undo` prints JSON instead of styled text (especially useful
   with `--dry-run` for automation).
+
+## Space usage
+
+`foldersorter usage [PATH]` walks the folder once and reports how much space each file category
+occupies, including files inside already-organized month folders. Ignored names are skipped and
+symlinks are not followed. `--json` emits the same data for automation, and interactive mode shows
+the breakdown before the action menu.
 
 ## Undo journal
 
@@ -112,7 +121,8 @@ WebP photos, falling back to modified time when no EXIF date is present.
 Create `~/.config/foldersorter/config.toml` (override the directory with `FOLDERSORTER_CONFIG_DIR`):
 
 ```toml
-ignore = [".git", "node_modules", "Thumbs.db", "*.tmp"]
+ignore = ["*.tmp"]       # extends the built-in ignore list
+ignore_defaults = true   # false disables the built-in list
 
 [extensions]
 "foo" = "Images"
@@ -124,8 +134,11 @@ show_tree = false
 dry_run = false
 ```
 
-- `ignore` must appear before the first `[table]` header. Patterns support `*` and `?` and match
-  top-level entry names case-insensitively.
+- `ignore_defaults` and `ignore` must appear before the first `[table]` header. Built-in ignores
+  are `.DS_Store`, `Thumbs.db`, `desktop.ini`, `.git`, `.hg`, `.svn`, `node_modules`,
+  `__pycache__`, `.venv`, and `target`; set `ignore_defaults = false` to turn them off.
+- Ignore patterns support `*` and `?`, match entry names case-insensitively at every depth, and
+  are also skipped while classifying folders and calculating space usage.
 - `[extensions]` maps extensions (without the dot) to Documents, Images, Videos, Audio, Setup Files,
   Apps, Archives, Code, or Other. Custom mappings take priority over built-in rules.
 - `[defaults]` sets command defaults. CLI flags override them; use `--no-show-tree` or
@@ -164,7 +177,8 @@ Notes:
 - Name conflicts default to adding ` (1)`, ` (2)`, ... before the extension (or after the folder
   name); see Duplicate handling for `skip` and `dedupe`.
 - Moves fall back to copy + delete when a rename crosses drives or volumes, preserving copied file
-  timestamps.
+  timestamps and recreating symlinks as links (relative targets are resolved first) instead of
+  following them.
 
 ## Build
 

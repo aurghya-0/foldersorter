@@ -3,7 +3,7 @@ use clap::ValueEnum;
 use exif::{In, Reader, Tag, Value};
 use std::fs;
 use std::io::BufReader;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default)]
@@ -34,49 +34,6 @@ pub fn file_date(path: &Path, metadata: Option<&fs::Metadata>, source: DateSourc
         DateSource::Exif => exif_date(path).or(modified),
     };
     value.unwrap_or_else(SystemTime::now)
-}
-
-pub fn folder_latest_date(path: &Path, source: DateSource) -> SystemTime {
-    let mut latest: Option<SystemTime> = None;
-    let mut stack: Vec<PathBuf> = vec![path.to_path_buf()];
-
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let Ok(file_type) = entry.file_type() else {
-                continue;
-            };
-            if file_type.is_symlink() {
-                continue;
-            }
-            if file_type.is_dir() {
-                stack.push(entry.path());
-            } else if file_type.is_file() {
-                let metadata = entry.metadata().ok();
-                let stamp = file_date(&entry.path(), metadata.as_ref(), source);
-                latest = Some(match latest {
-                    Some(current) => current.max(stamp),
-                    None => stamp,
-                });
-            }
-        }
-    }
-
-    latest
-        .or_else(|| {
-            let metadata = fs::metadata(path).ok()?;
-            match source {
-                DateSource::Created => metadata.created().ok().or_else(|| metadata.modified().ok()),
-                _ => metadata.modified().ok(),
-            }
-        })
-        .unwrap_or_else(SystemTime::now)
-}
-
-pub fn folder_latest_modified(path: &Path) -> SystemTime {
-    folder_latest_date(path, DateSource::Modified)
 }
 
 fn exif_eligible(path: &Path) -> bool {

@@ -8,6 +8,26 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub const DEFAULT_IGNORE: &[&str] = &[
+    ".ds_store",
+    "thumbs.db",
+    "desktop.ini",
+    ".git",
+    ".hg",
+    ".svn",
+    "node_modules",
+    "__pycache__",
+    ".venv",
+    "target",
+];
+
+pub fn default_ignore_patterns() -> Vec<String> {
+    DEFAULT_IGNORE
+        .iter()
+        .map(|pattern| pattern.to_string())
+        .collect()
+}
+
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct ConfigFile {
@@ -15,6 +35,8 @@ struct ConfigFile {
     extensions: HashMap<String, String>,
     #[serde(default)]
     ignore: Vec<String>,
+    #[serde(default)]
+    ignore_defaults: Option<bool>,
     #[serde(default)]
     defaults: DefaultsFile,
 }
@@ -47,11 +69,23 @@ impl Default for ConfigDefaults {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Config {
     pub extensions: HashMap<String, Category>,
     pub ignore: Vec<String>,
+    pub ignore_defaults: bool,
     pub defaults: ConfigDefaults,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            extensions: HashMap::new(),
+            ignore: default_ignore_patterns(),
+            ignore_defaults: true,
+            defaults: ConfigDefaults::default(),
+        }
+    }
 }
 
 impl Config {
@@ -85,12 +119,25 @@ impl Config {
             extensions.insert(normalized, category);
         }
 
-        let ignore = file
-            .ignore
-            .iter()
-            .map(|pattern| pattern.trim().to_lowercase())
-            .filter(|pattern| !pattern.is_empty())
-            .collect();
+        let ignore_defaults = file.ignore_defaults.unwrap_or(true);
+        let mut ignore = if ignore_defaults {
+            default_ignore_patterns()
+        } else {
+            Vec::new()
+        };
+        ignore.extend(
+            file.ignore
+                .iter()
+                .map(|pattern| pattern.trim().to_lowercase())
+                .filter(|pattern| !pattern.is_empty()),
+        );
+        let mut unique = Vec::with_capacity(ignore.len());
+        for pattern in ignore {
+            if !unique.contains(&pattern) {
+                unique.push(pattern);
+            }
+        }
+        let ignore = unique;
 
         let date = match file.defaults.date.as_deref() {
             None => DateSource::Modified,
@@ -116,6 +163,7 @@ impl Config {
         Ok(Self {
             extensions,
             ignore,
+            ignore_defaults,
             defaults: ConfigDefaults {
                 date,
                 duplicates,
@@ -160,16 +208,24 @@ fn home_dir() -> PathBuf {
 }
 
 pub fn matches_ignore(name: &str, patterns: &[String]) -> bool {
-    if patterns.is_empty() {
-        return false;
-    }
-    let lower = name.to_lowercase();
-    patterns
-        .iter()
-        .any(|pattern| wildcard_match(pattern, &lower))
+    patterns.iter().any(|pattern| {
+        if pattern.contains(['*', '?']) {
+            wildcard_match_by(pattern, name, |pattern, text| {
+                pattern.eq_ignore_ascii_case(&text)
+            })
+        } else {
+            // Fast path for literal patterns (most of the built-in set):
+            // no allocation at all.
+            pattern.eq_ignore_ascii_case(name)
+        }
+    })
 }
 
 pub fn wildcard_match(pattern: &str, text: &str) -> bool {
+    wildcard_match_by(pattern, text, |pattern, text| pattern == text)
+}
+
+fn wildcard_match_by(pattern: &str, text: &str, eq: impl Fn(char, char) -> bool) -> bool {
     let pattern: Vec<char> = pattern.chars().collect();
     let text: Vec<char> = text.chars().collect();
     let (mut pi, mut ti) = (0usize, 0usize);
@@ -177,7 +233,7 @@ pub fn wildcard_match(pattern: &str, text: &str) -> bool {
     let mut star_match = 0usize;
 
     while ti < text.len() {
-        if pi < pattern.len() && (pattern[pi] == '?' || pattern[pi] == text[ti]) {
+        if pi < pattern.len() && (pattern[pi] == '?' || eq(pattern[pi], text[ti])) {
             pi += 1;
             ti += 1;
         } else if pi < pattern.len() && pattern[pi] == '*' {
@@ -240,7 +296,15 @@ dry_run = true
         let config = Config::load_from(&path).unwrap();
         assert_eq!(config.extensions.get("drawing"), Some(&Category::Images));
         assert_eq!(config.extensions.get("foo"), Some(&Category::Code));
-        assert_eq!(config.ignore, vec![".git", "node_modules", "*.tmp"]);
+        assert!(config.ignore_defaults);
+        for pattern in DEFAULT_IGNORE {
+            assert!(config.ignore.iter().any(|item| item == pattern));
+        }
+        assert_eq!(config.ignore.last().unwrap(), "*.tmp");
+        assert_eq!(
+            config.ignore.iter().filter(|item| *item == ".git").count(),
+            1
+        );
         assert_eq!(config.defaults.date, DateSource::Exif);
         assert_eq!(config.defaults.duplicates, DuplicatePolicy::Skip);
         assert!(config.defaults.show_tree);
@@ -252,11 +316,31 @@ dry_run = true
         let dir = tempdir().unwrap();
         let config = Config::load_from(&dir.path().join("does-not-exist.toml")).unwrap();
         assert!(config.extensions.is_empty());
-        assert!(config.ignore.is_empty());
+        assert_eq!(config.ignore, default_ignore_patterns());
+        assert!(config.ignore_defaults);
         assert_eq!(config.defaults.date, DateSource::Modified);
         assert_eq!(config.defaults.duplicates, DuplicatePolicy::Rename);
         assert!(!config.defaults.show_tree);
         assert!(!config.defaults.dry_run);
+    }
+
+    #[test]
+    fn builtin_ignores_can_be_disabled() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "ignore_defaults = false\nignore = [\"*.tmp\"]\n").unwrap();
+
+        let config = Config::load_from(&path).unwrap();
+        assert!(!config.ignore_defaults);
+        assert_eq!(config.ignore, vec!["*.tmp"]);
+    }
+
+    #[test]
+    fn ignore_matching_is_case_insensitive() {
+        let patterns = vec!["thumbs.db".to_string(), "*.tmp".to_string()];
+        assert!(matches_ignore("Thumbs.DB", &patterns));
+        assert!(matches_ignore("FILE.TMP", &patterns));
+        assert!(!matches_ignore("notes.txt", &patterns));
     }
 
     #[test]

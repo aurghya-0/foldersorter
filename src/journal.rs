@@ -3,6 +3,7 @@ use anyhow::{Context, Result, bail};
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -60,15 +61,68 @@ impl Journal {
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
-        if let Some(parent) = path.parent() {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
             fs::create_dir_all(parent).with_context(|| {
                 format!("failed to create journal directory {}", parent.display())
             })?;
         }
         let text = serde_json::to_string_pretty(self)?;
-        fs::write(path, text)
-            .with_context(|| format!("failed to write undo journal {}", path.display()))?;
+        let temporary = temporary_path(path);
+        let write = || -> std::io::Result<()> {
+            let mut file = fs::File::create(&temporary)?;
+            file.write_all(text.as_bytes())?;
+            file.sync_all()?;
+            fs::rename(&temporary, path)
+        };
+        if let Err(error) = write() {
+            let _ = fs::remove_file(&temporary);
+            return Err(error)
+                .with_context(|| format!("failed to write undo journal {}", path.display()));
+        }
         Ok(())
+    }
+}
+
+fn temporary_path(path: &Path) -> PathBuf {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| "journal".to_string());
+    path.with_file_name(format!("{name}.tmp-{}", std::process::id()))
+}
+
+struct JournalLock {
+    file: fs::File,
+}
+
+impl JournalLock {
+    fn acquire(journal_path: &Path) -> Result<Self> {
+        let lock_path = journal_path.with_extension("lock");
+        if let Some(parent) = lock_path.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent).with_context(|| {
+                format!("failed to create journal directory {}", parent.display())
+            })?;
+        }
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&lock_path)
+            .with_context(|| format!("failed to open journal lock {}", lock_path.display()))?;
+        file.lock()
+            .with_context(|| format!("failed to lock journal {}", lock_path.display()))?;
+        Ok(Self { file })
+    }
+}
+
+impl Drop for JournalLock {
+    fn drop(&mut self) {
+        let _ = self.file.unlock();
     }
 }
 
@@ -77,6 +131,7 @@ pub fn new_run_id() -> String {
 }
 
 pub fn append_run(journal_path: &Path, run: JournalRun) -> Result<()> {
+    let _lock = JournalLock::acquire(journal_path)?;
     let mut journal = Journal::load(journal_path)?;
     journal.runs.push(run);
     journal.save(journal_path)
@@ -87,6 +142,7 @@ pub fn undo_run(
     target: Option<&str>,
     dry_run: bool,
 ) -> Result<Option<UndoReport>> {
+    let _lock = JournalLock::acquire(journal_path)?;
     let mut journal = Journal::load(journal_path)?;
     let active: Vec<usize> = journal
         .runs
@@ -231,5 +287,47 @@ fn cleanup_empty_parents(to: &Path, dest_root: &Path, trash_dir: Option<&Path>, 
             }
         }
         current = dir.parent().map(Path::to_path_buf);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn journal_save_is_atomic_and_roundtrips() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("journal.json");
+        let mut journal = Journal::default();
+        journal.runs.push(JournalRun {
+            id: "run-1".to_string(),
+            created_at: "2026-01-01T00:00:00+00:00".to_string(),
+            source_root: dir.path().join("inbox"),
+            dest_root: dir.path().join("inbox"),
+            trash_dir: None,
+            entries: vec![JournalEntry {
+                from: dir.path().join("inbox").join("a.txt"),
+                to: dir
+                    .path()
+                    .join("inbox")
+                    .join("2026-01")
+                    .join("Documents/a.txt"),
+                dedupe: false,
+            }],
+            undone: false,
+        });
+
+        journal.save(&path).unwrap();
+        let loaded = Journal::load(&path).unwrap();
+        assert_eq!(loaded.runs.len(), 1);
+        assert_eq!(loaded.runs[0].entries.len(), 1);
+
+        let leftovers: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp-"))
+            .collect();
+        assert!(leftovers.is_empty());
     }
 }

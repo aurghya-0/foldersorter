@@ -1,5 +1,8 @@
+use crate::classify::{ScanOptions, scan_folder};
 use crate::plan::{PlanOptions, SortPlan, build_plan_with};
-use crate::tree::{item_count, print_found, print_nothing_to_sort, print_preview};
+use crate::tree::{
+    item_count, print_found, print_nothing_to_sort, print_preview, print_space_summary,
+};
 use anyhow::Result;
 use console::{Style, style};
 use dialoguer::theme::ColorfulTheme;
@@ -22,6 +25,16 @@ pub fn run(path: Option<PathBuf>, dest: Option<PathBuf>, plan_options: PlanOptio
         },
     };
     let dest = dest.unwrap_or_else(|| source.clone());
+
+    let space = scan_folder(
+        &source,
+        &ScanOptions {
+            custom: &plan_options.extensions,
+            ignore: &plan_options.ignore,
+            date: None,
+        },
+    );
+    print_space_summary(&source, &space.space);
 
     let plan = match build_plan_with(&source, &dest, &plan_options) {
         Ok(plan) => plan,

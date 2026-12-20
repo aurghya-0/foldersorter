@@ -1,3 +1,4 @@
+use crate::classify::SpaceSummary;
 use crate::plan::SortPlan;
 use console::style;
 use std::collections::BTreeMap;
@@ -90,6 +91,94 @@ pub fn summary_counts(plan: &SortPlan) -> Vec<(String, usize)> {
         .into_iter()
         .map(|((_, _, label), count)| (label, count))
         .collect()
+}
+
+pub fn format_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
+pub fn space_rows(space: &SpaceSummary) -> Vec<(String, u64, usize)> {
+    let mut rows: Vec<(String, u64, usize)> = space
+        .categories()
+        .map(|(category, bytes, files)| (category.file_dir().to_string(), bytes, files))
+        .collect();
+    rows.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
+    rows
+}
+
+pub fn print_space_summary(path: &Path, space: &SpaceSummary) {
+    let total = space.total_bytes();
+    let total_files = space.total_files();
+    if total == 0 && total_files == 0 {
+        return;
+    }
+
+    println!();
+    println!("  {}", style("Space by category").bold().cyan());
+    println!("  {}", style(path.display()).dim());
+    println!();
+
+    let rows = space_rows(space);
+    let label_width = rows
+        .iter()
+        .map(|(label, _, _)| label.chars().count())
+        .chain(std::iter::once("Total".len()))
+        .max()
+        .unwrap_or(0);
+    let size_width = rows
+        .iter()
+        .map(|(_, bytes, _)| format_bytes(*bytes).len())
+        .chain(std::iter::once(format_bytes(total).len()))
+        .max()
+        .unwrap_or(0);
+
+    for (label, bytes, files) in &rows {
+        let percent = if total == 0 {
+            0.0
+        } else {
+            *bytes as f64 * 100.0 / total as f64
+        };
+        println!(
+            "  {label:<label_width$}  {}  {}  {}",
+            style(format!("{:>size_width$}", format_bytes(*bytes)))
+                .cyan()
+                .bold(),
+            style(format!("{percent:>5.1}%")).dim(),
+            style(format!(
+                "{files} file{}",
+                if *files == 1 { "" } else { "s" }
+            ))
+            .dim()
+        );
+    }
+
+    println!(
+        "  {}",
+        style("─".repeat(label_width + 2 + size_width + 2 + 6 + 2 + 8)).dim()
+    );
+    println!(
+        "  {:<label_width$}  {}  {}",
+        style("Total").bold(),
+        style(format!("{:>size_width$}", format_bytes(total)))
+            .cyan()
+            .bold(),
+        style(format!(
+            "{total_files} file{}",
+            if total_files == 1 { "" } else { "s" }
+        ))
+        .dim()
+    );
 }
 
 pub fn item_count(count: usize) -> String {

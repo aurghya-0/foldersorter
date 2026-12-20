@@ -1,8 +1,8 @@
 use crate::classify::{
-    Category, KNOWN_DIR_LABELS, Kind, classify_file_name_with, classify_folder_with,
+    Category, KNOWN_DIR_LABELS, Kind, ScanOptions, classify_file_name_with, scan_folder,
 };
 use crate::config::matches_ignore;
-use crate::dates::{DateSource, file_date, folder_latest_date};
+use crate::dates::{DateSource, file_date};
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Local};
 use clap::ValueEnum;
@@ -32,12 +32,23 @@ impl DuplicatePolicy {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct PlanOptions {
     pub extensions: HashMap<String, Category>,
     pub ignore: Vec<String>,
     pub date: DateSource,
     pub duplicates: DuplicatePolicy,
+}
+
+impl Default for PlanOptions {
+    fn default() -> Self {
+        Self {
+            extensions: HashMap::new(),
+            ignore: crate::config::default_ignore_patterns(),
+            date: DateSource::default(),
+            duplicates: DuplicatePolicy::default(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -148,11 +159,19 @@ pub fn build_plan_with(source: &Path, dest: &Path, options: &PlanOptions) -> Res
         }
 
         let (modified, kind) = if is_dir {
-            let modified = folder_latest_date(&path, options.date);
+            let scan = scan_folder(
+                &path,
+                &ScanOptions {
+                    custom: &options.extensions,
+                    ignore: &options.ignore,
+                    date: Some(options.date),
+                },
+            );
+            let modified = scan.latest.unwrap_or_else(SystemTime::now);
             let kind = if is_app_bundle_name(&name) {
                 Kind::File(Category::Apps)
             } else {
-                Kind::Folder(classify_folder_with(&path, &options.extensions))
+                Kind::Folder(scan.kind)
             };
             (modified, kind)
         } else {

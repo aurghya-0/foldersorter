@@ -1,7 +1,8 @@
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use clap::builder::styling::{AnsiColor, Styles};
 use clap::{Args, CommandFactory, Parser, Subcommand};
 use console::style;
+use foldersorter::classify::{ScanOptions, SpaceSummary, scan_folder};
 use foldersorter::config::{Config, config_dir, journal_path};
 use foldersorter::dates::DateSource;
 use foldersorter::interactive;
@@ -9,11 +10,13 @@ use foldersorter::journal::{UndoReport, undo_run};
 use foldersorter::plan::{DuplicatePolicy, PlanOptions, SortPlan, build_plan_with};
 use foldersorter::planfile::{plan_to_value, read_plan_file, write_plan_file};
 use foldersorter::runner::{RunResult, execute_plan_and_journal};
-use foldersorter::tree::{item_count, print_nothing_to_sort, print_preview, summary_counts};
+use foldersorter::tree::{
+    item_count, print_nothing_to_sort, print_preview, print_space_summary, summary_counts,
+};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::IsTerminal;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const CLI_STYLES: Styles = Styles::styled()
@@ -31,7 +34,7 @@ const CLI_STYLES: Styles = Styles::styled()
     version,
     about = "Organize a folder into month/year and file type folders",
     styles = CLI_STYLES,
-    after_help = "Examples:\n  foldersorter sort . --show-tree\n  foldersorter sort . --dry-run --plan-out plan.json\n  foldersorter apply plan.json\n  foldersorter undo last\n  foldersorter i ."
+    after_help = "Examples:\n  foldersorter sort . --show-tree\n  foldersorter sort . --dry-run --plan-out plan.json\n  foldersorter apply plan.json\n  foldersorter undo last\n  foldersorter usage .\n  foldersorter i ."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -49,6 +52,8 @@ enum Commands {
     Apply(ApplyArgs),
     /// Revert moves from the most recent sort run
     Undo(UndoArgs),
+    /// Show how much space each file category takes under a folder
+    Usage(UsageArgs),
 }
 
 #[derive(Args)]
@@ -124,6 +129,15 @@ struct UndoArgs {
     json: bool,
 }
 
+#[derive(Args)]
+struct UsageArgs {
+    /// Folder to inspect (defaults to the current directory)
+    path: Option<PathBuf>,
+    /// Print machine-readable JSON instead of styled output
+    #[arg(long)]
+    json: bool,
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
@@ -133,6 +147,7 @@ fn main() -> ExitCode {
         }
         Some(Commands::Apply(args)) => run_apply(args),
         Some(Commands::Undo(args)) => run_undo(args),
+        Some(Commands::Usage(args)) => run_usage(args),
         None => {
             if std::io::stdin().is_terminal() {
                 run_interactive(None, None, None, None)
@@ -297,6 +312,70 @@ fn run_apply(args: ApplyArgs) -> Result<()> {
     }
 
     print_run_result(&plan, &result, "Applied")
+}
+
+fn run_usage(args: UsageArgs) -> Result<()> {
+    let config = Config::load_default()?;
+    let path = args.path.unwrap_or_else(|| PathBuf::from("."));
+    let metadata =
+        std::fs::metadata(&path).with_context(|| format!("cannot access {}", path.display()))?;
+    if !metadata.is_dir() {
+        bail!("{} is not a directory", path.display());
+    }
+    let path = std::path::absolute(&path)
+        .with_context(|| format!("failed to resolve path {}", path.display()))?;
+
+    let options = config.plan_options();
+    let scan = scan_folder(
+        &path,
+        &ScanOptions {
+            custom: &options.extensions,
+            ignore: &options.ignore,
+            date: None,
+        },
+    );
+
+    if args.json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&space_json(&path, &scan.space))?
+        );
+        return Ok(());
+    }
+
+    if scan.space.total_files() == 0 {
+        println!();
+        println!(
+            "  {} {}",
+            style("›").cyan().bold(),
+            style("No files found").bold()
+        );
+        println!("  {}", style(path.display()).dim());
+        println!();
+        return Ok(());
+    }
+
+    print_space_summary(&path, &scan.space);
+    println!();
+    Ok(())
+}
+
+fn space_json(path: &Path, space: &SpaceSummary) -> Value {
+    let mut categories: Vec<_> = space.categories().collect();
+    categories.sort_by(|left, right| right.1.cmp(&left.1).then_with(|| left.0.cmp(&right.0)));
+    json!({
+        "path": path.display().to_string(),
+        "total_bytes": space.total_bytes(),
+        "files": space.total_files(),
+        "categories": categories
+            .into_iter()
+            .map(|(category, bytes, files)| json!({
+                "category": category.file_dir(),
+                "bytes": bytes,
+                "files": files,
+            }))
+            .collect::<Vec<_>>(),
+    })
 }
 
 fn run_undo(args: UndoArgs) -> Result<()> {

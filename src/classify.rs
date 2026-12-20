@@ -1,6 +1,10 @@
+use crate::config::matches_ignore;
+use crate::dates::{DateSource, file_date};
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Category {
@@ -182,17 +186,19 @@ pub fn classify_file_name(name: &str) -> Category {
 }
 
 pub fn classify_file_name_with(name: &str, custom: &HashMap<String, Category>) -> Category {
-    let lower = name.to_lowercase();
-    let extension = Path::new(&lower)
+    // Extension matching is case-insensitive; lowercase only the extension
+    // instead of allocating a lowercased copy of the whole file name.
+    let extension = Path::new(name)
         .extension()
         .and_then(|ext| ext.to_str())
-        .unwrap_or("");
+        .unwrap_or("")
+        .to_ascii_lowercase();
 
-    if let Some(category) = custom.get(extension) {
+    if let Some(category) = custom.get(&extension) {
         return *category;
     }
 
-    match extension {
+    match extension.as_str() {
         "pdf" | "doc" | "docx" | "txt" | "rtf" | "odt" | "ods" | "odp" | "xls" | "xlsx" | "csv"
         | "ppt" | "pptx" | "md" | "markdown" | "epub" | "mobi" | "pages" | "numbers" | "key" => {
             Category::Documents
@@ -213,7 +219,7 @@ pub fn classify_file_name_with(name: &str, custom: &HashMap<String, Category>) -
         | "pkg" | "dmg" | "snap" | "flatpak" | "flatpakref" => Category::SetupFiles,
 
         "exe" => {
-            if is_setup_name(&lower) {
+            if is_setup_name(name) {
                 Category::SetupFiles
             } else {
                 Category::Apps
@@ -239,29 +245,36 @@ pub fn classify_file_name_with(name: &str, custom: &HashMap<String, Category>) -
     }
 }
 
-fn is_setup_name(lower_name: &str) -> bool {
-    lower_name.contains("setup") || lower_name.contains("install")
+fn is_setup_name(name: &str) -> bool {
+    contains_ignore_ascii_case(name, "setup") || contains_ignore_ascii_case(name, "install")
+}
+
+fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
+    haystack
+        .as_bytes()
+        .windows(needle.len())
+        .any(|window| window.eq_ignore_ascii_case(needle.as_bytes()))
 }
 
 fn is_executable_name(name: &str) -> bool {
-    let lower = name.to_lowercase();
-    matches!(
-        Path::new(&lower).extension().and_then(|ext| ext.to_str()),
-        Some("exe") | Some("appref-ms") | Some("appimage")
-    )
+    Path::new(name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("exe")
+                || extension.eq_ignore_ascii_case("appref-ms")
+                || extension.eq_ignore_ascii_case("appimage")
+        })
 }
 
 #[cfg(unix)]
-fn is_executable_file(entry: &fs::DirEntry) -> bool {
+fn is_executable_metadata(metadata: &fs::Metadata) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    entry
-        .metadata()
-        .map(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-        .unwrap_or(false)
+    metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
 }
 
 #[cfg(not(unix))]
-fn is_executable_file(_entry: &fs::DirEntry) -> bool {
+fn is_executable_metadata(_metadata: &fs::Metadata) -> bool {
     false
 }
 
@@ -270,7 +283,64 @@ pub fn classify_folder(path: &Path) -> FolderKind {
 }
 
 pub fn classify_folder_with(path: &Path, custom: &HashMap<String, Category>) -> FolderKind {
+    scan_folder(
+        path,
+        &ScanOptions {
+            custom,
+            ignore: &[],
+            date: None,
+        },
+    )
+    .kind
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SpaceSummary {
+    pub bytes: [u64; CATEGORY_COUNT],
+    pub files: [usize; CATEGORY_COUNT],
+}
+
+impl SpaceSummary {
+    pub fn total_bytes(&self) -> u64 {
+        self.bytes.iter().sum()
+    }
+
+    pub fn total_files(&self) -> usize {
+        self.files.iter().sum()
+    }
+
+    pub fn categories(&self) -> impl Iterator<Item = (Category, u64, usize)> + '_ {
+        (0..CATEGORY_COUNT)
+            .filter(move |&index| self.files[index] > 0)
+            .map(move |index| {
+                (
+                    Category::from_index(index),
+                    self.bytes[index],
+                    self.files[index],
+                )
+            })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct FolderScan {
+    pub kind: FolderKind,
+    pub latest: Option<SystemTime>,
+    pub space: SpaceSummary,
+}
+
+pub struct ScanOptions<'a> {
+    pub custom: &'a HashMap<String, Category>,
+    pub ignore: &'a [String],
+    pub date: Option<DateSource>,
+}
+
+/// Walks a folder once, collecting its classification, latest content date and
+/// per-category space usage. Ignored names are skipped at every depth.
+pub fn scan_folder(path: &Path, options: &ScanOptions<'_>) -> FolderScan {
     let mut counts = [0usize; CATEGORY_COUNT];
+    let mut space = SpaceSummary::default();
+    let mut latest: Option<SystemTime> = None;
     let mut direct_has_setup = false;
     let mut direct_has_app = false;
     let mut stack: Vec<(PathBuf, bool)> = vec![(path.to_path_buf(), true)];
@@ -286,30 +356,89 @@ pub fn classify_folder_with(path: &Path, custom: &HashMap<String, Category>) -> 
             if file_type.is_symlink() {
                 continue;
             }
+            let name = entry.file_name();
+            if matches_ignore_os(&name, options.ignore) {
+                continue;
+            }
             if file_type.is_dir() {
                 stack.push((entry.path(), false));
-            } else if file_type.is_file() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                let executable = is_executable_name(&name) || is_executable_file(&entry);
-                let category = classify_file_name_with(&name, custom);
-                let category = if category == Category::Other && executable {
-                    Category::Apps
-                } else {
-                    category
-                };
-                counts[category.index()] += 1;
-                if is_root {
-                    if category == Category::SetupFiles {
-                        direct_has_setup = true;
-                    }
-                    if category == Category::Apps && executable {
-                        direct_has_app = true;
-                    }
+                continue;
+            }
+            if !file_type.is_file() {
+                continue;
+            }
+
+            let name = name.to_string_lossy();
+            let metadata = entry.metadata().ok();
+            let category = classify_file_name_with(&name, options.custom);
+            let executable = if matches!(category, Category::Apps | Category::Other) {
+                is_executable_name(&name) || metadata.as_ref().is_some_and(is_executable_metadata)
+            } else {
+                false
+            };
+            let category = if category == Category::Other && executable {
+                Category::Apps
+            } else {
+                category
+            };
+
+            let index = category.index();
+            counts[index] += 1;
+            space.files[index] += 1;
+            if let Some(metadata) = &metadata {
+                space.bytes[index] += metadata.len();
+            }
+            if is_root {
+                if category == Category::SetupFiles {
+                    direct_has_setup = true;
                 }
+                if category == Category::Apps && executable {
+                    direct_has_app = true;
+                }
+            }
+            if let Some(source) = options.date {
+                let stamp = file_date(&entry.path(), metadata.as_ref(), source);
+                latest = Some(match latest {
+                    Some(current) => current.max(stamp),
+                    None => stamp,
+                });
             }
         }
     }
 
+    if options.date.is_some() && latest.is_none() {
+        latest = fs::metadata(path)
+            .ok()
+            .and_then(|metadata| match options.date {
+                Some(DateSource::Created) => {
+                    metadata.created().ok().or_else(|| metadata.modified().ok())
+                }
+                _ => metadata.modified().ok(),
+            });
+    }
+
+    FolderScan {
+        kind: folder_kind(&counts, direct_has_setup, direct_has_app),
+        latest,
+        space,
+    }
+}
+
+fn matches_ignore_os(name: &OsStr, patterns: &[String]) -> bool {
+    if patterns.is_empty() {
+        return false;
+    }
+    match name.to_str() {
+        Some(name) => matches_ignore(name, patterns),
+        None => matches_ignore(&name.to_string_lossy(), patterns),
+    }
+}
+
+fn folder_kind(
+    counts: &[usize; CATEGORY_COUNT],
+    direct_has_setup: bool,
+    direct_has_app: bool,
+) -> FolderKind {
     if direct_has_setup {
         return FolderKind::Single(Category::SetupFiles);
     }
@@ -433,6 +562,36 @@ mod tests {
             classify_folder(&setup),
             FolderKind::Single(Category::SetupFiles)
         );
+    }
+
+    #[test]
+    fn scan_collects_space_and_skips_ignored_names_at_every_depth() {
+        use crate::dates::DateSource;
+
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("root");
+        fs::create_dir_all(root.join("node_modules")).unwrap();
+        fs::create_dir_all(root.join("nested")).unwrap();
+        fs::write(root.join("keep.pdf"), b"1234").unwrap();
+        fs::write(root.join("node_modules").join("dep.js"), b"xxxxx").unwrap();
+        fs::write(root.join("nested").join("skip.tmp"), b"xx").unwrap();
+        fs::write(root.join("nested").join("pic.png"), b"abc").unwrap();
+
+        let ignore = vec!["node_modules".to_string(), "*.tmp".to_string()];
+        let scan = scan_folder(
+            &root,
+            &ScanOptions {
+                custom: &HashMap::new(),
+                ignore: &ignore,
+                date: Some(DateSource::Modified),
+            },
+        );
+
+        assert_eq!(scan.space.total_files(), 2);
+        assert_eq!(scan.space.total_bytes(), 7);
+        assert_eq!(scan.space.bytes[Category::Documents.index()], 4);
+        assert_eq!(scan.space.bytes[Category::Images.index()], 3);
+        assert!(scan.latest.is_some());
     }
 
     #[test]

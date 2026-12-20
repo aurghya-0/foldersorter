@@ -153,6 +153,9 @@ pub fn move_entry(source: &Path, destination: &Path) -> io::Result<()> {
     }
 
     let metadata = fs::symlink_metadata(source)?;
+    if metadata.file_type().is_symlink() {
+        return move_symlink(source, destination);
+    }
     if metadata.file_type().is_dir() {
         if let Err(error) = copy_dir(source, destination) {
             let _ = fs::remove_dir_all(destination);
@@ -174,6 +177,67 @@ pub fn move_entry(source: &Path, destination: &Path) -> io::Result<()> {
     }
 
     Ok(())
+}
+
+fn move_symlink(source: &Path, destination: &Path) -> io::Result<()> {
+    let target = fs::read_link(source)?;
+    let target = resolve_link_target(source, &target);
+    if let Err(error) = create_symlink(&target, destination) {
+        let _ = remove_symlink(destination);
+        return Err(error);
+    }
+    if let Err(error) = remove_symlink(source) {
+        let _ = remove_symlink(destination);
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// Relative link targets are resolved against the link's own directory so a
+/// link keeps pointing at the same place after it is moved or copied.
+fn resolve_link_target(link: &Path, target: &Path) -> PathBuf {
+    if target.is_absolute() {
+        return target.to_path_buf();
+    }
+    match link.parent() {
+        Some(parent) => parent.join(target),
+        None => target.to_path_buf(),
+    }
+}
+
+#[cfg(unix)]
+fn create_symlink(target: &Path, link: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+#[cfg(windows)]
+fn create_symlink(target: &Path, link: &Path) -> io::Result<()> {
+    let is_dir = fs::metadata(target)
+        .map(|meta| meta.is_dir())
+        .unwrap_or(false);
+    if is_dir {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn create_symlink(_target: &Path, _link: &Path) -> io::Result<()> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "creating symlinks is not supported on this platform",
+    ))
+}
+
+fn remove_symlink(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(file_error) => match fs::remove_dir(path) {
+            Ok(()) => Ok(()),
+            Err(_) => Err(file_error),
+        },
+    }
 }
 
 fn copy_file_with_times(
@@ -200,18 +264,43 @@ fn copy_file_with_times(
 }
 
 fn copy_dir(source: &Path, destination: &Path) -> io::Result<()> {
+    copy_dir_tree(source, destination, source, destination)
+}
+
+fn copy_dir_tree(
+    source: &Path,
+    destination: &Path,
+    source_root: &Path,
+    destination_root: &Path,
+) -> io::Result<()> {
     fs::create_dir_all(destination)?;
 
     for entry in fs::read_dir(source)? {
         let entry = entry?;
         let from = entry.path();
         let to = destination.join(entry.file_name());
-        let metadata = fs::metadata(&from)?;
+        let file_type = entry.file_type()?;
 
-        if metadata.is_dir() {
-            copy_dir(&from, &to)?;
-        } else {
+        if file_type.is_symlink() {
+            let target = fs::read_link(&from)?;
+            let resolved = resolve_link_target(&from, &target);
+            // Internal relative links should follow the copied tree, not
+            // point back at the original one.
+            let mapped = match resolved.strip_prefix(source_root) {
+                Ok(relative) => destination_root.join(relative),
+                Err(_) => resolved,
+            };
+            create_symlink(&mapped, &to)?;
+        } else if file_type.is_dir() {
+            copy_dir_tree(&from, &to, source_root, destination_root)?;
+        } else if file_type.is_file() {
+            let metadata = entry.metadata()?;
             copy_file_with_times(&from, &to, &metadata)?;
+        } else {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!("cannot copy special file {}", from.display()),
+            ));
         }
     }
 
@@ -231,6 +320,10 @@ fn copy_dir(source: &Path, destination: &Path) -> io::Result<()> {
         if has_times {
             let _ = handle.set_times(times);
         }
+    }
+
+    if let Ok(directory_metadata) = fs::metadata(source) {
+        let _ = fs::set_permissions(destination, directory_metadata.permissions());
     }
 
     Ok(())
@@ -280,5 +373,33 @@ mod tests {
 
         let copied = destination.join("nested").join("notes.txt");
         assert_eq!(fs::metadata(&copied).unwrap().modified().unwrap(), old_time);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_fallback_preserves_symlinks() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempdir().unwrap();
+        let source = dir.path().join("source");
+        fs::create_dir_all(&source).unwrap();
+        fs::write(source.join("target.txt"), b"target").unwrap();
+        symlink("target.txt", source.join("link.txt")).unwrap();
+
+        let destination = dir.path().join("destination");
+        copy_dir(&source, &destination).unwrap();
+
+        let link = destination.join("link.txt");
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(
+            fs::read_link(&link).unwrap(),
+            destination.join("target.txt")
+        );
+        assert_eq!(fs::read_to_string(&link).unwrap(), "target");
     }
 }
