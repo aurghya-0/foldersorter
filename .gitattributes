@@ -1,0 +1,15 @@
+* text=auto
+
+*.rs text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.sh text eol=lf
+*.rb text eol=lf
+*.lock text eol=lf
+LICENSE text eol=lf
+packaging/macports/Portfile text eol=lf
+
+*.png binary
+*.jpg binary

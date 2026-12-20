@@ -1,0 +1,34 @@
+name: foldersorter
+title: FolderSorter
+base: core24
+version: "0.1.0"
+summary: Organize folders by month/year and file type
+description: |
+  FolderSorter organizes a folder into YYYY-MM/<Category> folders using each
+  item's modification month and type. It supports a one-command sort, an
+  interactive guided mode, tree previews, dry runs, and the same binary runs
+  on Linux, macOS, and Windows.
+
+grade: stable
+confinement: strict
+
+architectures:
+  - build-on: amd64
+  - build-on: arm64
+
+apps:
+  foldersorter:
+    command: bin/foldersorter
+    plugs:
+      - home
+      - removable-media
+  fsrtr:
+    command: bin/foldersorter
+    plugs:
+      - home
+      - removable-media
+
+parts:
+  foldersorter:
+    plugin: rust
+    source: .
