@@ -5,26 +5,30 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
+const mainPackage = require("../package.json");
 const platformKey = `${process.platform}-${process.arch}`;
-const platformPackages = {
-  "win32-x64": "foldersorter-win32-x64",
-  // Windows on ARM runs the x64 binary under emulation until a native
-  // ARM64 Windows build is published.
-  "win32-arm64": "foldersorter-win32-x64",
-  "linux-x64": "foldersorter-linux-x64",
-  "linux-arm64": "foldersorter-linux-arm64",
-  "darwin-x64": "foldersorter-darwin-x64",
-  "darwin-arm64": "foldersorter-darwin-arm64",
-};
+const supportedPlatforms = new Set([
+  "win32-x64",
+  "win32-arm64", // Windows on ARM runs the x64 binary under emulation.
+  "linux-x64",
+  "linux-arm64",
+  "darwin-x64",
+  "darwin-arm64",
+]);
 
-const packageName = platformPackages[platformKey];
-if (!packageName) {
+if (!supportedPlatforms.has(platformKey)) {
   console.error(`foldersorter does not support ${platformKey}.`);
   console.error(
     "Install it with cargo, winget, Homebrew, apt or snap instead.",
   );
   process.exit(1);
 }
+
+// @scope/foldersorter -> @scope/foldersorter-win32-x64
+const packageName =
+  platformKey === "win32-arm64"
+    ? `${mainPackage.name}-win32-x64`
+    : `${mainPackage.name}-${platformKey}`;
 
 let packageJson;
 try {

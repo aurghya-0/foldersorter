@@ -152,4 +152,4 @@ jobs:
             -d dist/binaries/x86_64-pc-windows-msvc
 
       - name: Publish to npm
-        run: node npm/publish.mjs --binaries dist/binaries --provenance
+        run: node npm/publish.mjs --binaries dist/binaries --scope "@aurghyadip" --provenance

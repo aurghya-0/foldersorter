@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const npmDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(npmDir, "..");
-const mainPackage = "foldersorter";
+const DEFAULT_SCOPE = "@aurghyadip";
 
 const targets = [
   {
@@ -61,6 +61,7 @@ first, then the main foldersorter package).
 
 Options:
   --binaries <DIR>  Directory containing the prebuilt binaries.
+  --scope <SCOPE>   npm scope for the packages (default: ${DEFAULT_SCOPE}).
   --version <VER>   Override the version from Cargo.toml.
   --stage-only      Only assemble the packages; do not run npm publish.
   --dry-run         Run npm publish --dry-run for each package.
@@ -83,6 +84,7 @@ function fail(message) {
 function parseArgs(argv) {
   const args = {
     binaries: null,
+    scope: DEFAULT_SCOPE,
     version: null,
     stageOnly: false,
     dryRun: false,
@@ -94,6 +96,10 @@ function parseArgs(argv) {
     switch (arg) {
       case "--binaries":
         args.binaries = argv[index + 1];
+        index += 1;
+        break;
+      case "--scope":
+        args.scope = argv[index + 1] ?? "";
         index += 1;
         break;
       case "--version":
@@ -137,6 +143,14 @@ function cargoVersion() {
   return match[1];
 }
 
+function normalizeScope(value) {
+  const trimmed = (value ?? "")
+    .trim()
+    .replace(/^@/, "")
+    .replace(/\/+$/, "");
+  return trimmed ? `@${trimmed}` : "";
+}
+
 function writeJson(file, value) {
   writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 }
@@ -177,6 +191,8 @@ if (!existsSync(binaries)) {
 }
 
 const version = args.version ?? cargoVersion();
+const scope = normalizeScope(args.scope);
+const mainPackageName = scope ? `${scope}/foldersorter` : "foldersorter";
 const stageRoot = path.join(repoRoot, "dist", "npm");
 rmSync(stageRoot, { recursive: true, force: true });
 
@@ -192,14 +208,14 @@ const missing = [];
 
 for (const item of targets) {
   const key = `${item.platform}-${item.arch}`;
-  const name = `${mainPackage}-${key}`;
+  const name = `${mainPackageName}-${key}`;
   const source = resolveBinary(binaries, item.target, item.binary);
   if (!source) {
     missing.push(`${item.target} (${name})`);
     continue;
   }
 
-  const directory = path.join(stageRoot, name);
+  const directory = path.join(stageRoot, `foldersorter-${key}`);
   const binDirectory = path.join(directory, "bin");
   mkdirSync(binDirectory, { recursive: true });
   const destination = path.join(binDirectory, item.binary);
@@ -243,7 +259,7 @@ if (staged.length === 0) {
   fail("no platform binaries were found");
 }
 
-const mainDirectory = path.join(stageRoot, mainPackage);
+const mainDirectory = path.join(stageRoot, "foldersorter");
 const mainBinDirectory = path.join(mainDirectory, "bin");
 mkdirSync(mainBinDirectory, { recursive: true });
 const launcher = path.join(mainBinDirectory, "foldersorter.js");
@@ -256,7 +272,7 @@ const optionalDependencies = Object.fromEntries(
   staged.map((item) => [item.name, version]),
 );
 writeJson(path.join(mainDirectory, "package.json"), {
-  name: mainPackage,
+  name: mainPackageName,
   version,
   description:
     "Organizes a folder into month/year and file type folders (native binary)",
@@ -273,7 +289,7 @@ writeJson(path.join(mainDirectory, "package.json"), {
   optionalDependencies,
   keywords: ["foldersorter", "file-organizer", "cli", "rust"],
 });
-staged.push({ name: mainPackage, directory: mainDirectory });
+staged.push({ name: mainPackageName, directory: mainDirectory });
 
 console.log(`Staged ${staged.length} package(s) for version ${version}:`);
 for (const item of staged) {

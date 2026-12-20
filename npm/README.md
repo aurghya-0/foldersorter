@@ -5,22 +5,24 @@ package per platform. npm installs only the package matching the user's
 operating system and CPU, and the launcher runs the native Rust binary. No
 install scripts are involved.
 
-| Package                        | `os`    | `cpu`   | Binary                   |
-| ------------------------------ | ------- | ------- | ------------------------ |
-| `foldersorter`                 | any     | any     | launcher (`bin/foldersorter.js`) |
-| `foldersorter-win32-x64`        | `win32` | `x64`, `arm64` | `foldersorter.exe` |
-| `foldersorter-linux-x64`        | `linux` | `x64`   | `foldersorter`           |
-| `foldersorter-linux-arm64`      | `linux` | `arm64` | `foldersorter`           |
-| `foldersorter-darwin-x64`       | `darwin`| `x64`   | `foldersorter`           |
-| `foldersorter-darwin-arm64`     | `darwin`| `arm64` | `foldersorter`           |
+The scope defaults to `@aurghyadip` and can be changed with `--scope`.
+
+| Package                             | `os`    | `cpu`   | Binary                   |
+| ----------------------------------- | ------- | ------- | ------------------------ |
+| `@aurghyadip/foldersorter`          | any     | any     | launcher (`bin/foldersorter.js`) |
+| `@aurghyadip/foldersorter-win32-x64` | `win32` | `x64`, `arm64` | `foldersorter.exe` |
+| `@aurghyadip/foldersorter-linux-x64` | `linux` | `x64`   | `foldersorter`           |
+| `@aurghyadip/foldersorter-linux-arm64` | `linux` | `arm64` | `foldersorter`         |
+| `@aurghyadip/foldersorter-darwin-x64` | `darwin`| `x64`   | `foldersorter`           |
+| `@aurghyadip/foldersorter-darwin-arm64` | `darwin`| `arm64` | `foldersorter`         |
 
 Users need Node.js 16 or newer:
 
 ```sh
-npm install -g foldersorter
+npm install -g @aurghyadip/foldersorter
 foldersorter sort .
 # or without installing:
-npx foldersorter sort .
+npx @aurghyadip/foldersorter sort .
 ```
 
 ## Publishing from GitHub Actions
@@ -30,7 +32,7 @@ release job. On a `v*` tag it downloads the release binaries, unpacks them and
 runs:
 
 ```sh
-node npm/publish.mjs --binaries dist/binaries --provenance
+node npm/publish.mjs --binaries dist/binaries --scope "@aurghyadip" --provenance
 ```
 
 The job uses **npm Trusted Publishing** through GitHub OIDC: no npm token is
@@ -44,7 +46,7 @@ and npm 11.5 or newer (the workflow installs the latest npm).
 
    ```sh
    npm login
-   npm view foldersorter version   # 404 means the name is free
+   npm view @aurghyadip/foldersorter version   # 404 means the name is free
    ```
 
 2. Trusted publishing is configured per existing package. For the very first
@@ -55,8 +57,11 @@ and npm 11.5 or newer (the workflow installs the latest npm).
    ```sh
    # Unpack the release binaries into dist/binaries first (see below).
    npm login
-   node npm/publish.mjs --binaries dist/binaries
+   node npm/publish.mjs --binaries dist/binaries --scope "@aurghyadip"
    ```
+
+   If the current version has no binaries yet, unpack the previous release's
+   assets and add `--version <that version>`.
 
 3. Configure GitHub Actions as a trusted publisher for every package. Either
    use the npm website (package → Settings → Trusted publishing → GitHub
@@ -65,8 +70,12 @@ and npm 11.5 or newer (the workflow installs the latest npm).
 
    ```sh
    for package in \
-     foldersorter-win32-x64 foldersorter-linux-x64 foldersorter-linux-arm64 \
-     foldersorter-darwin-x64 foldersorter-darwin-arm64 foldersorter; do
+     @aurghyadip/foldersorter-win32-x64 \
+     @aurghyadip/foldersorter-linux-x64 \
+     @aurghyadip/foldersorter-linux-arm64 \
+     @aurghyadip/foldersorter-darwin-x64 \
+     @aurghyadip/foldersorter-darwin-arm64 \
+     @aurghyadip/foldersorter; do
      npm trust github "$package" \
        --file release.yml \
        --repo aurghya-0/foldersorter \
@@ -74,7 +83,7 @@ and npm 11.5 or newer (the workflow installs the latest npm).
    done
    ```
 
-   Verify with `npm trust list foldersorter`.
+   Verify with `npm trust list @aurghyadip/foldersorter`.
 
 4. Revoke any long-lived npm tokens you created earlier. The release workflow
    no longer uses `NPM_TOKEN`.
@@ -108,5 +117,6 @@ package last, so its `optionalDependencies` resolve.
 - Linux binaries are glibc builds. Older distributions may need musl static
   builds.
 - macOS binaries should still be signed and notarized for Gatekeeper.
-- The main package name is hardcoded in `npm/launcher.js`; update both files if
-  it ever needs to change.
+- The scope defaults to `@aurghyadip` in `npm/publish.mjs`; pass `--scope` to
+  change it. The launcher derives the platform package names from its own
+  `package.json`, so no template changes are needed.
