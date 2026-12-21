@@ -196,3 +196,4 @@ The binary is `target/release/foldersorter.exe` on Windows and
 - **macOS**: Homebrew and MacPorts — see [packaging/README.md](packaging/README.md)
 - **Linux**: apt (`.deb`) and snap — see [packaging/README.md](packaging/README.md)
 - **Any platform with Node.js**: npm (native binary via optional packages) — see [npm/README.md](npm/README.md)
+- **Windows desktop app (Microsoft Store MSIX)**: see [apps/foldersorter-desktop/README.md](apps/foldersorter-desktop/README.md)

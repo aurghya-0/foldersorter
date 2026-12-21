@@ -34,7 +34,15 @@ apps/foldersorter-desktop/
     components/             Icon.svelte, Sidebar.svelte
     screens/                SortScreen, UsageScreen, HistoryScreen, SettingsScreen
     lib/                    api.ts (Tauri + mock), mock.ts, format.ts, categories.ts, icons.ts
-  scripts/generate-icons.mjs  draws the app icon and writes PNG/ICO/ICNS
+  msix/
+    AppxManifest.xml        manifest template with identity/version tokens
+    identity.json           Partner Center identity values (placeholders)
+  scripts/
+    generate-icons.mjs      draws the app icon and writes PNG/ICO/ICNS
+    icon-art.mjs            shared PNG icon renderer
+    package-msix.mjs        builds an unsigned Store MSIX + resources.pri
+    bundle-msix.mjs         combines per-architecture MSIX into .msixbundle
+    msix-tools.mjs          shared versions, MakeAppx/MakePri detection
   src-tauri/
     Cargo.toml              standalone workspace, depends on foldersorter
     tauri.conf.json
@@ -73,6 +81,119 @@ regular browser. Outside Tauri the frontend swaps in a demo backend
 without touching real files.
 
 Checks: `npm run check` (svelte-check) and `npm run build` (Vite).
+
+## Windows MSIX / Microsoft Store
+
+The desktop app ships to the Microsoft Store as an unsigned MSIX package;
+Store certification re-signs it, so no local certificate or PFX is needed. It
+is a full-trust Win32 app (`runFullTrust` / `Windows.FullTrustApplication`,
+`Windows.Desktop`, minimum Windows 10 1809 build 17763), so it is not
+filesystem-virtualized and keeps sharing `~/.config/foldersorter` with the CLI.
+Windows 11 includes the WebView2 Runtime the UI needs; Windows 10 machines may
+need the Evergreen WebView2 Runtime if it is not already present.
+
+### Build and package locally
+
+Prerequisites: Node.js (20.19+ / 22.12+ / 24+), Rust with the target triple,
+and the Windows SDK for `makeappx.exe` and `makepri.exe`. The scripts
+auto-detect the newest SDK under `%ProgramFiles(x86)%\Windows Kits\10\bin`, or
+accept `--makeappx` / `--makepri` (or the `MAKEAPPX` / `MAKEPRI` environment
+variables).
+
+```sh
+cd apps/foldersorter-desktop
+npm ci
+
+# x64 (use aarch64-pc-windows-msvc for ARM64)
+npm run tauri build -- --no-bundle --target x86_64-pc-windows-msvc
+node scripts/package-msix.mjs --target x86_64-pc-windows-msvc
+```
+
+The package lands in `src-tauri/target/msix/FolderSorter_<version>_<arch>.msix`.
+Repeat for ARM64, then combine both architectures into one bundle (the Store
+accepts either the bundle or the separate `.msix` files):
+
+```sh
+node scripts/bundle-msix.mjs --input src-tauri/target/msix
+# -> src-tauri/target/msix/FolderSorter_<version>_x64_arm64.msixbundle
+```
+
+`--arch x64|arm64|x86` selects the architecture explicitly. On a host build
+(no `--target`), the packager falls back to
+`src-tauri/target/release/foldersorter-desktop.exe` after checking its PE
+architecture. Run `node scripts/package-msix.mjs --help` for all options.
+
+**Package version.** Store packages need a four-part version whose first
+section is nonzero and whose fourth section is `0` (the Store reserves it). The
+script reads `src-tauri/Cargo.toml` and maps `MAJOR.MINOR.PATCH` to
+`(MAJOR+1).MINOR.PATCH.0`, keeping `0.x` app versions valid and monotonic into
+a later `1.0`: `0.1.3` -> `1.1.3.0`, `0.1.4` -> `1.1.4.0`, `1.0.0` ->
+`2.0.0.0`. Bump the app version for each Store submission, or pass
+`--version <x.y.z.0>` to override (four sections, first nonzero, fourth 0).
+
+**Assets.** MSIX tile/logo PNGs are rendered at package time by
+`scripts/icon-art.mjs` (shared with `scripts/generate-icons.mjs`): Store logo,
+`Square150x150Logo`, `Square44x44Logo` at scales 100-400 plus target-size and
+unplated variants. `MakePri` indexes them into `resources.pri`; the manifest is
+rendered from `msix/AppxManifest.xml` and the package is built with
+`makeappx pack`. Nothing extra is committed to the repository.
+
+### Partner Center identity
+
+Before uploading, reserve the app name in
+[Partner Center](https://partner.microsoft.com/dashboard) and copy the public
+identity fields from **Product management > Product identity** into
+`msix/identity.json`. Values are case-sensitive and must match Partner Center
+exactly:
+
+```json
+{
+  "displayName": "FolderSorter",
+  "identityName": "<Package/Identity/Name>",
+  "publisher": "CN=<GUID from Package/Identity/Publisher>",
+  "publisherDisplayName": "<Package/Properties/PublisherDisplayName>"
+}
+```
+
+`publisher` is the full `CN=...` string shown in Partner Center.
+
+`MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER`, `MSIX_PUBLISHER_DISPLAY_NAME` and
+`MSIX_DISPLAY_NAME` environment variables override the JSON (the workflow maps
+repository variables of the same names). The committed file has `TODO-REPLACE`
+placeholders: packaging succeeds with a warning for local testing, but Partner
+Center will reject packages built with placeholder values.
+
+### Store submission
+
+1. Create a Partner Center account, reserve a unique app name, and complete the
+   submission: pricing/availability, properties/category, age rating, Store
+   listing (description, at least one screenshot at 1366x768 or 1920x1080,
+   support and privacy URLs). The app has no network access or telemetry.
+2. Upload the `.msixbundle` from the bundle step, or the separate x64 and ARM64
+   `.msix` packages, and submit for certification. The Store accepts `.msix`,
+   `.msixbundle` and `.msixupload` and re-signs approved packages. Every later
+   submission needs a higher package version.
+3. Keep the manifest display name (`FolderSorter` by default) aligned with the
+   reserved Store name if you change it.
+
+Unsigned MSIX packages cannot be installed by double-clicking. To test a
+package locally outside the Store, sign it with a certificate whose subject
+matches the manifest `Publisher` and trust that certificate, or use the
+Windows 11 unsigned-package workflow (which needs a special publisher OID; do
+not ship that OID to Partner Center). The Windows App Cert Kit from the SDK can
+validate the package before submission.
+
+### GitHub Actions
+
+`.github/workflows/desktop.yml` runs on pushes to `main`, pull requests and
+manual dispatch. It builds x64 and ARM64 on `windows-latest`, packages each
+with `package-msix.mjs`, uploads `foldersorter-desktop-msix-x64` and
+`foldersorter-desktop-msix-arm64`, then a `bundle` job uploads
+`foldersorter-desktop-msixbundle`. Pushing a tag such as `desktop-v0.1.3`
+(matching `src-tauri/Cargo.toml`) also attaches all files to a GitHub release.
+Set the optional repository variables `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER`,
+`MSIX_PUBLISHER_DISPLAY_NAME`, `MSIX_DISPLAY_NAME` to override
+`msix/identity.json` in CI.
 
 ## What it shares with the CLI
 
@@ -118,5 +239,7 @@ window stays responsive.
 ## Icons
 
 `node scripts/generate-icons.mjs` regenerates `src-tauri/icons/*` and
-`public/icon.png`. Replace them with your own artwork any time (or run
-`npx @tauri-apps/cli icon path/to/icon.png`).
+`public/icon.png` from `scripts/icon-art.mjs`. Replace them with your own
+artwork any time (or run `npx @tauri-apps/cli icon path/to/icon.png`). If you
+change the app mark, update `scripts/icon-art.mjs` too so the MSIX assets built
+by `scripts/package-msix.mjs` match.
