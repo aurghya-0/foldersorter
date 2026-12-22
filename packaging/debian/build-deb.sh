@@ -10,6 +10,7 @@
 #   MAINTAINER="Name <email>"         control file Maintainer field
 #   OUTPUT_DIR=dist                   output directory, relative to the repo root
 #   SKIP_BUILD=1                      reuse an existing target/release/foldersorter
+#   BINARY=/path/to/foldersorter      package a prebuilt Linux binary instead of building
 
 set -euo pipefail
 
@@ -22,11 +23,11 @@ if [[ "$OUTPUT_DIR" != /* ]]; then
   OUTPUT_DIR="$ROOT_DIR/$OUTPUT_DIR"
 fi
 
-if [[ "${SKIP_BUILD:-0}" != "1" ]]; then
+if [[ "${SKIP_BUILD:-0}" != "1" && -z "${BINARY:-}" ]]; then
   cargo build --release --locked --manifest-path "$ROOT_DIR/Cargo.toml"
 fi
 
-BINARY="$ROOT_DIR/target/release/foldersorter"
+BINARY="${BINARY:-$ROOT_DIR/target/release/foldersorter}"
 if [[ ! -x "$BINARY" ]]; then
   echo "error: release binary not found at $BINARY" >&2
   exit 1

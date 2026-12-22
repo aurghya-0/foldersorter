@@ -100,6 +100,25 @@ The port uses the standard `cargo` and `github` PortGroups and installs both
 
 ## Linux: apt (.deb)
 
+Packages are published to the apt repository at
+<https://aurghya-0.github.io/foldersorter/> (GitHub Pages, served from the
+`gh-pages` branch).
+
+### Install
+
+```sh
+curl -fsSL https://aurghya-0.github.io/foldersorter/foldersorter-archive-keyring.gpg \
+  | sudo tee /usr/share/keyrings/foldersorter-archive-keyring.gpg > /dev/null
+echo "deb [signed-by=/usr/share/keyrings/foldersorter-archive-keyring.gpg] https://aurghya-0.github.io/foldersorter stable main" \
+  | sudo tee /etc/apt/sources.list.d/foldersorter.list
+sudo apt update
+sudo apt install foldersorter
+```
+
+The repository is signed with the FolderSorter APT Repository key
+(fingerprint `E3DC F44F 0E3E B399 BBBC F9D6 3B40 27E8 142F 3A5B`), available on
+the site as `foldersorter-archive-keyring.gpg` and `.asc`.
+
 ### Build the package
 
 On Debian or Ubuntu:
@@ -111,54 +130,44 @@ bash packaging/debian/build-deb.sh
 This builds `target/release/foldersorter` and writes
 `dist/foldersorter_<version>_<arch>.deb` containing `/usr/bin/foldersorter`,
 the `/usr/bin/fsrtr` symlink, and documentation under
-`/usr/share/doc/foldersorter/`. Override `VERSION`, `ARCH`, `MAINTAINER`, or
-`OUTPUT_DIR` from the environment if needed.
+`/usr/share/doc/foldersorter/`. Override `VERSION`, `ARCH`, `MAINTAINER`,
+`BINARY` (package a prebuilt Linux binary), or `OUTPUT_DIR` from the environment
+if needed.
 
 Install it directly:
 
 ```sh
-sudo apt install ./dist/foldersorter_0.1.0_amd64.deb
+sudo apt install ./dist/foldersorter_0.1.3_amd64.deb
 ```
 
-### Host an apt repository
+### Publish to the repository
 
-Publish the `repo/` directory below on GitHub Pages, a static server, or any
-apt repository host. One way to create it:
+`.github/workflows/apt.yml` builds `amd64` and `arm64` packages and updates the
+repository whenever a GitHub release is published, or when run manually:
 
 ```sh
-mkdir -p repo/pool/main repo/dists/stable/main/binary-amd64
-cp dist/foldersorter_*_amd64.deb repo/pool/main/
-
-(cd repo && dpkg-scanpackages pool/main /dev/null \
-  > dists/stable/main/binary-amd64/Packages)
-gzip -kf repo/dists/stable/main/binary-amd64/Packages
-
-(cd repo && apt-ftparchive \
-  -o APT::FTPArchive::Release::Origin=FolderSorter \
-  -o APT::FTPArchive::Release::Label=FolderSorter \
-  -o APT::FTPArchive::Release::Suite=stable \
-  -o APT::FTPArchive::Release::Codename=stable \
-  -o APT::FTPArchive::Release::Architectures="amd64" \
-  -o APT::FTPArchive::Release::Components=main \
-  release dists/stable > dists/stable/Release)
-
-# Sign the repository (InRelease is required by apt unless trusted=yes is used)
-gpg --default-key YOUR_GPG_KEY_ID \
-  --clearsign -o repo/dists/stable/InRelease repo/dists/stable/Release
+gh workflow run apt.yml
 ```
 
-For arm64 add `binary-arm64` and include `arm64` in `Architectures`. Publish
-`repo/` (for example to the `gh-pages` branch) and export the public key as
-`foldersorter-archive-keyring.gpg`. Users then add the repository:
+The workflow signs the repository with the `APT_GPG_PRIVATE_KEY` repository
+secret and pushes the result to `gh-pages`; GitHub Pages then serves it.
+
+To update the repository locally, check out `gh-pages` and run:
 
 ```sh
-curl -fsSL https://aurghya-0.github.io/foldersorter/foldersorter-archive-keyring.gpg \
-  | sudo tee /usr/share/keyrings/foldersorter-archive-keyring.gpg > /dev/null
-echo "deb [signed-by=/usr/share/keyrings/foldersorter-archive-keyring.gpg] https://aurghya-0.github.io/foldersorter stable main" \
-  | sudo tee /etc/apt/sources.list.d/foldersorter.list
-sudo apt update
-sudo apt install foldersorter
+APT_GPG_KEY_ID=E3DCF44F0E3EB399BBBCF9D63B4027E8142F3A5B \
+  bash packaging/debian/update-repo.sh <gh-pages-checkout> dist/*.deb
 ```
+
+`update-repo.sh` keeps existing packages in `pool/main`, regenerates the
+`Packages` indexes for every architecture present, and (when `APT_GPG_KEY_ID` is
+set) writes `InRelease`, `Release.gpg`, and the public keyring. Without a key it
+generates an unsigned repository, which is only useful for testing.
+
+The private signing key must stay out of the repository: it is stored as the
+`APT_GPG_PRIVATE_KEY` GitHub Actions secret, with a backup at
+`~/.config/foldersorter/apt-signing-key.asc` on the maintainer machine
+(`apt-gnupg/` next to it is the GnuPG home directory holding the key).
 
 A Launchpad PPA is an alternative if you prefer Ubuntu's build service.
 

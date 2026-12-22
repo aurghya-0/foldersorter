@@ -21,6 +21,22 @@ Downloads/
 │       └── ToolApp/
 ```
 
+## Install
+
+Debian/Ubuntu (apt):
+
+```sh
+curl -fsSL https://aurghya-0.github.io/foldersorter/foldersorter-archive-keyring.gpg \
+  | sudo tee /usr/share/keyrings/foldersorter-archive-keyring.gpg > /dev/null
+echo "deb [signed-by=/usr/share/keyrings/foldersorter-archive-keyring.gpg] https://aurghya-0.github.io/foldersorter stable main" \
+  | sudo tee /etc/apt/sources.list.d/foldersorter.list
+sudo apt update
+sudo apt install foldersorter
+```
+
+Other channels (winget, Homebrew, MacPorts, snap, npm) are covered in
+[packaging/README.md](packaging/README.md).
+
 ## Usage
 
 Installed packages expose both `foldersorter` and the short alias `fsrtr`
