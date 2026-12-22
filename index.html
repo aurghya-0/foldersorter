@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FolderSorter APT repository</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      line-height: 1.6;
+      max-width: 46rem;
+      margin: 3rem auto;
+      padding: 0 1.25rem;
+    }
+    h1 { margin-bottom: 0.25rem; }
+    .subtitle { color: #6a737d; margin-top: 0; }
+    pre {
+      background: rgba(127, 127, 127, 0.12);
+      border-radius: 6px;
+      padding: 0.9rem 1.1rem;
+      overflow-x: auto;
+    }
+    code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+    .fingerprint { font-size: 0.85rem; color: #6a737d; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <h1>FolderSorter APT repository</h1>
+  <p class="subtitle">
+    Debian and Ubuntu packages for
+    <a href="https://github.com/aurghya-0/foldersorter">FolderSorter</a>,
+    a tool that organizes a folder into month/year and file type folders.
+  </p>
+
+  <h2>Install</h2>
+  <pre><code>curl -fsSL https://aurghya-0.github.io/foldersorter/foldersorter-archive-keyring.gpg \
+  | sudo tee /usr/share/keyrings/foldersorter-archive-keyring.gpg &gt; /dev/null
+echo "deb [signed-by=/usr/share/keyrings/foldersorter-archive-keyring.gpg] https://aurghya-0.github.io/foldersorter stable main" \
+  | sudo tee /etc/apt/sources.list.d/foldersorter.list
+sudo apt update
+sudo apt install foldersorter</code></pre>
+
+  <p>
+    This installs <code>foldersorter</code> and the short alias <code>fsrtr</code>.
+    Packages are available for <code>amd64</code> and <code>arm64</code>.
+  </p>
+
+  <h2>Repository layout</h2>
+  <pre><code>dists/stable/          signed Release, InRelease and Packages indexes
+pool/main/             .deb packages
+foldersorter-archive-keyring.gpg</code></pre>
+
+  <h2>Signing key</h2>
+  <p>
+    The repository is signed with the key in
+    <a href="foldersorter-archive-keyring.gpg"><code>foldersorter-archive-keyring.gpg</code></a>
+    (<a href="foldersorter-archive-keyring.asc">armored</a>).
+  </p>
+  <p class="fingerprint">
+    Fingerprint: E3DC F44F 0E3E B399 BBBC F9D6 3B40 27E8 142F 3A5B
+  </p>
+</body>
+</html>
