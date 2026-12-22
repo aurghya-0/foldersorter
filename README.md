@@ -1,29 +1,55 @@
-# FolderSorter
+<p align="center">
+  <img src="assets/logo.png" alt="FolderSorter logo" width="120">
+</p>
 
-A cross-platform command-line tool written in Rust for Windows, macOS, and Linux that organizes a folder by **month/year** and **file type**.
-Each item lands in `YYYY-MM/<Category>/<item>`, using its modification month by default
-(configurable with `--date`) or the latest content date (folders).
+<h1 align="center">FolderSorter</h1>
 
-![FolderSorter dry-run preview](assets/screenshot.png)
+<p align="center">
+  <a href="https://github.com/aurghya-0/foldersorter/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/aurghya-0/foldersorter?style=flat-square"></a>
+  <a href="https://github.com/aurghya-0/foldersorter/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/aurghya-0/foldersorter/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/aurghya-0/foldersorter?style=flat-square"></a>
+  <img alt="Platforms" src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-2f81f7?style=flat-square">
+</p>
 
-```
-Downloads/
-├── 2026-12/
-│   ├── Documents/
-│   │   └── report.pdf
-│   ├── Images/
-│   │   └── photo.png
-│   ├── Setup Files/
-│   │   └── app-setup.exe
-│   ├── Documents Folder/
-│   │   └── ProjectDocs/
-│   └── Apps Folder/
-│       └── ToolApp/
-```
+<p align="center">
+  A cross-platform command-line tool written in Rust that organizes a folder by
+  <b>month/year</b> and <b>file type</b>.<br>
+  Every item lands in <code>YYYY-MM/&lt;Category&gt;/&lt;item&gt;</code>, using its modification
+  month by default (configurable with <code>--date</code>) or the latest content date for folders.
+</p>
 
-## Install
+<p align="center">
+  <img src="assets/screenshot.png" alt="FolderSorter dry-run preview" width="720">
+</p>
 
-Debian/Ubuntu (apt):
+## Features
+
+- **One command** turns a messy folder into a `YYYY-MM/<Category>/` structure.
+- **Interactive mode** shows how much space each file category uses and asks before acting.
+- **Preview first** - `--show-tree` prints the planned moves, `--dry-run` moves nothing.
+- **Replayable plans** - save a plan as JSON and apply it later.
+- **Undo** - every run is journaled and reversible, including deduplicated files.
+- **Duplicate handling** - rename, skip, or dedupe identical files (verified by SHA-256).
+- **Date sources** - modified, created, or EXIF capture date.
+- **Configurable** - ignore patterns, custom extension mappings, and command defaults.
+- **Cross-platform** - the same binary runs on Linux, macOS, and Windows.
+
+## Installation
+
+| Platform | Channels |
+| --- | --- |
+| 🐧 Linux | [apt](#linux-debianubuntu) · [npm](#any-platform-with-nodejs) · [release archive](#prebuilt-archives) |
+| 🍎 macOS | [Homebrew](#macos) · [npm](#any-platform-with-nodejs) · [release archive](#prebuilt-archives) |
+| 🪟 Windows | [portable zip](#windows) · [npm](#any-platform-with-nodejs) |
+
+All packages install both `foldersorter` and the short alias `fsrtr`
+(for example `fsrtr sort .` or `fsrtr i .`).
+
+### Linux (Debian/Ubuntu)
+
+The apt repository is hosted at <https://aurghya-0.github.io/foldersorter/> and
+signed with the FolderSorter archive key (fingerprint
+`E3DC F44F 0E3E B399 BBBC F9D6 3B40 27E8 142F 3A5B`):
 
 ```sh
 curl -fsSL https://aurghya-0.github.io/foldersorter/foldersorter-archive-keyring.gpg \
@@ -34,13 +60,85 @@ sudo apt update
 sudo apt install foldersorter
 ```
 
-Other channels (winget, Homebrew, MacPorts, snap, npm) are covered in
-[packaging/README.md](packaging/README.md).
+`amd64` and `arm64` packages are available. See
+[packaging/README.md](packaging/README.md) for the repository layout and how
+packages are published.
+
+### macOS
+
+Homebrew:
+
+```sh
+brew tap aurghya-0/tap
+brew install foldersorter
+```
+
+Or install the formula directly from a clone:
+`brew install --formula ./packaging/homebrew/foldersorter.rb`.
+MacPorts users can find a `Portfile` in `packaging/macports/`.
+
+### Windows
+
+Download `foldersorter-x86_64-pc-windows-msvc.zip` from the
+[latest release](https://github.com/aurghya-0/foldersorter/releases/latest),
+extract it, and add the folder to `PATH`:
+
+```powershell
+Invoke-WebRequest https://github.com/aurghya-0/foldersorter/releases/latest/download/foldersorter-x86_64-pc-windows-msvc.zip -OutFile foldersorter.zip
+Expand-Archive foldersorter.zip -DestinationPath "$env:LOCALAPPDATA\Programs\FolderSorter" -Force
+```
+
+The zip contains `foldersorter.exe` and `fsrtr.exe`. Windows on ARM runs the
+x64 build under emulation.
+
+### Any platform with Node.js
+
+```sh
+npm install -g @aurghyadip/foldersorter
+# or without installing:
+npx @aurghyadip/foldersorter sort .
+```
+
+Requires Node.js 16 or newer. See [npm/README.md](npm/README.md) for details.
+
+### Prebuilt archives
+
+Every [release](https://github.com/aurghya-0/foldersorter/releases) attaches
+single-binary archives:
+
+| Target | Archive |
+| --- | --- |
+| `x86_64-unknown-linux-gnu` | `foldersorter-x86_64-unknown-linux-gnu.tar.gz` |
+| `aarch64-unknown-linux-gnu` | `foldersorter-aarch64-unknown-linux-gnu.tar.gz` |
+| `x86_64-apple-darwin` | `foldersorter-x86_64-apple-darwin.tar.gz` |
+| `aarch64-apple-darwin` | `foldersorter-aarch64-apple-darwin.tar.gz` |
+| `x86_64-pc-windows-msvc` | `foldersorter-x86_64-pc-windows-msvc.zip` |
+
+For example, on Linux:
+
+```sh
+curl -fsSL https://github.com/aurghya-0/foldersorter/releases/latest/download/foldersorter-x86_64-unknown-linux-gnu.tar.gz | tar xz
+sudo install -m755 foldersorter-x86_64-unknown-linux-gnu/foldersorter /usr/local/bin/
+sudo ln -sf foldersorter /usr/local/bin/fsrtr
+```
+
+### From source
+
+```sh
+git clone https://github.com/aurghya-0/foldersorter
+cd foldersorter
+cargo build --release   # needs a recent Rust toolchain (edition 2024)
+cargo test
+```
+
+The binary is `target/release/foldersorter.exe` on Windows and
+`target/release/foldersorter` on macOS and Linux. Packages create the `fsrtr`
+alias; for a manual install, create it yourself, e.g.
+`ln -s foldersorter ~/.local/bin/fsrtr` (or copy the binary to `fsrtr.exe` on Windows).
 
 ## Usage
 
-Installed packages expose both `foldersorter` and the short alias `fsrtr`
-(for example `fsrtr sort .` or `fsrtr i .`).
+After installing, `foldersorter` and `fsrtr` are interchangeable.
 
 One command:
 
@@ -66,9 +164,6 @@ foldersorter interactive <PATH> --dest <DIR>
 foldersorter i <PATH> --dest <DIR> --date created --duplicates dedupe
 ```
 
-For manual installs from source, create the same alias yourself, e.g.
-`ln -s foldersorter ~/.local/bin/fsrtr` (or copy the binary to `fsrtr.exe` on Windows).
-
 Interactive mode asks for the folder, shows how much space each file category uses
 (the same breakdown as `foldersorter usage`), shows the planned counts, and lets you:
 
@@ -79,6 +174,23 @@ Interactive mode asks for the folder, shows how much space each file category us
 
 Terminal output is colorized (cyan accents, dim secondary text, green/red status marks) and
 automatically falls back to plain text when output is piped or redirected.
+
+## What the result looks like
+
+```
+Downloads/
+├── 2026-12/
+│   ├── Documents/
+│   │   └── report.pdf
+│   ├── Images/
+│   │   └── photo.png
+│   ├── Setup Files/
+│   │   └── app-setup.exe
+│   ├── Documents Folder/
+│   │   └── ProjectDocs/
+│   └── Apps Folder/
+│       └── ToolApp/
+```
 
 ## Plans and automation
 
@@ -196,20 +308,21 @@ Notes:
   timestamps and recreating symlinks as links (relative targets are resolved first) instead of
   following them.
 
-## Build
+## Desktop app
 
-```sh
-cargo build --release
-cargo test
-```
-
-The binary is `target/release/foldersorter.exe` on Windows and
-`target/release/foldersorter` on macOS and Linux.
+A Tauri + Svelte desktop UI lives in
+[apps/foldersorter-desktop](apps/foldersorter-desktop/README.md).
 
 ## Publishing
 
-- **Windows**: winget — see [winget/README.md](winget/README.md)
-- **macOS**: Homebrew and MacPorts — see [packaging/README.md](packaging/README.md)
-- **Linux**: apt (`.deb`) and snap — see [packaging/README.md](packaging/README.md)
-- **Any platform with Node.js**: npm (native binary via optional packages) — see [npm/README.md](npm/README.md)
-- **Windows desktop app (Microsoft Store MSIX)**: see [apps/foldersorter-desktop/README.md](apps/foldersorter-desktop/README.md)
+- **Linux**: apt (`.deb`) - see [packaging/README.md](packaging/README.md)
+- **macOS**: Homebrew and MacPorts - see [packaging/README.md](packaging/README.md)
+- **Windows**: winget - see [winget/README.md](winget/README.md)
+- **Linux**: snap - see [snap/snapcraft.yaml](snap/snapcraft.yaml)
+- **Any platform with Node.js**: npm - see [npm/README.md](npm/README.md)
+- **Windows desktop app (Microsoft Store MSIX)**: see
+  [apps/foldersorter-desktop/README.md](apps/foldersorter-desktop/README.md)
+
+## License
+
+[MIT](LICENSE)
