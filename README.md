@@ -8,6 +8,7 @@
   <a href="https://github.com/aurghya-0/foldersorter/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/aurghya-0/foldersorter?style=flat-square"></a>
   <a href="https://github.com/aurghya-0/foldersorter/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/aurghya-0/foldersorter/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/github/license/aurghya-0/foldersorter?style=flat-square"></a>
+  <a href="https://apps.microsoft.com/detail/9PJG25TF89VM"><img alt="Microsoft Store" src="https://img.shields.io/badge/Microsoft%20Store-FolderSorter-0067b8?style=flat-square&logo=microsoft"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-2f81f7?style=flat-square">
 </p>
 
@@ -40,7 +41,7 @@
 | --- | --- |
 | 🐧 Linux | [apt](#linux-debianubuntu) · [npm](#any-platform-with-nodejs) · [release archive](#prebuilt-archives) |
 | 🍎 macOS | [Homebrew](#macos) · [npm](#any-platform-with-nodejs) · [release archive](#prebuilt-archives) |
-| 🪟 Windows | [portable zip](#windows) · [npm](#any-platform-with-nodejs) |
+| 🪟 Windows | [Microsoft Store](#windows) · [CLI zip](#windows) · [npm](#any-platform-with-nodejs) |
 
 All packages install both `foldersorter` and the short alias `fsrtr`
 (for example `fsrtr sort .` or `fsrtr i .`).
@@ -79,7 +80,10 @@ MacPorts users can find a `Portfile` in `packaging/macports/`.
 
 ### Windows
 
-Download `foldersorter-x86_64-pc-windows-msvc.zip` from the
+**Microsoft Store** - the desktop app is available at
+<https://apps.microsoft.com/detail/9PJG25TF89VM>.
+
+**Command line** - download `foldersorter-x86_64-pc-windows-msvc.zip` from the
 [latest release](https://github.com/aurghya-0/foldersorter/releases/latest),
 extract it, and add the folder to `PATH`:
 
@@ -311,7 +315,8 @@ Notes:
 ## Desktop app
 
 A Tauri + Svelte desktop UI lives in
-[apps/foldersorter-desktop](apps/foldersorter-desktop/README.md).
+[apps/foldersorter-desktop](apps/foldersorter-desktop/README.md) and is
+available from the [Microsoft Store](https://apps.microsoft.com/detail/9PJG25TF89VM).
 
 ## Publishing
 
