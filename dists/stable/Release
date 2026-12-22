@@ -1,0 +1,32 @@
+Architectures: amd64 arm64
+Codename: stable
+Components: main
+Date: Tue, 22 Dec 2026 03:28:12 +0000
+Description: FolderSorter apt repository
+Label: FolderSorter
+Origin: FolderSorter
+Suite: stable
+MD5Sum:
+ 8737f158face18baaaa3186051bda735              195 Release
+ 4b431f5832f8d161051576eae13d41cc              681 main/binary-amd64/Packages
+ d16933e2916e2ff4c7bf68291935ad72              467 main/binary-amd64/Packages.gz
+ 1a3f3301b79e8a2add4854f7966d713e              681 main/binary-arm64/Packages
+ f8bc2193e2242518f7eb75df68ed8ae7              470 main/binary-arm64/Packages.gz
+SHA1:
+ c76d549dcbb0cc43f542a1bdccb811bd0da50a4a              195 Release
+ 5d5b917cf1daf34e0844068402154692c4fd1eb2              681 main/binary-amd64/Packages
+ 24293c71d4c3ec3542a67c4729343267da86cfa7              467 main/binary-amd64/Packages.gz
+ 8a681c9adea8c3c96ca22ab9ad3e4a744a70a102              681 main/binary-arm64/Packages
+ b985e0a94b297dfe5c9fef42e9e5230064985c2c              470 main/binary-arm64/Packages.gz
+SHA256:
+ 683cecab32ae70f3478ca93082e884ffdf2fc22242709148000fcecd0a7391cc              195 Release
+ 0e14bbd8298195dc0971d52dd884e9dc2ee6ffff5fda641b2bf6041cffe8f9e2              681 main/binary-amd64/Packages
+ aeefba5c0e9d1288b26ea777a9f01ee53f42b16feff7f80d48db55417031c83b              467 main/binary-amd64/Packages.gz
+ 3e4714203416f5955b5e23d068dd289d94860899a5f2be806fa3951697b44350              681 main/binary-arm64/Packages
+ a0cbe9dbd14373b3b79936cfa82d59234d060d8d3acb8e9de091d300bbfd4454              470 main/binary-arm64/Packages.gz
+SHA512:
+ a30c30f6f696cea93e8927f844579abc1dc801cfe541405fdfc088e8786d1132d3a542cfdeef6975000d43cb6ff580e0c5b697fa224b14679f708761800379da              195 Release
+ 8f3fe3a5da7eb4131d191a38929df5f14f799a12bbd5e2a253321e0edb24073784db4a1b7633ca9ec50a619a816a0eb8bfdb2907795540015dee168d60783afd              681 main/binary-amd64/Packages
+ c146e0b7bb9614f4b8bdd2a5907382f2a78f93d7cd0d5ba9a857f8847e5c7e8e46219a1cd8360f7c56000312cabd2da345dde2b55eddc8d7f8975e268024c358              467 main/binary-amd64/Packages.gz
+ ccc52564d5faf94154c5e7ea93329a51aa35dece6fabc9deb7d500a8053f5ddc967059f38c2e23960e780b96d984660aa077aabc0ed0c53778104265a169682b              681 main/binary-arm64/Packages
+ 1528afabfc5bb76e14a097ccccb63922a235924012470477f90d26953333d16b709db154a7724b46627dd9d6c85cd6cf4e3a5406eaa25386053683fd25399e12              470 main/binary-arm64/Packages.gz

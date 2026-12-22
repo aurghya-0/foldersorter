@@ -1,0 +1,18 @@
+Package: foldersorter
+Version: 0.1.3
+Architecture: arm64
+Maintainer: FolderSorter Maintainers <maintainers@example.com>
+Installed-Size: 2684
+Depends: libc6
+Filename: pool/main/foldersorter_0.1.3_arm64.deb
+Size: 823606
+MD5sum: 75522082ef6733190e8db476e2109f5d
+SHA1: 8df8ba5cd059edf2900e92a6587f5ede2d84e201
+SHA256: d8a0d3b1b38b0d695b4443187898c6a38700956016771f3730088becfbe4e481
+Section: utils
+Priority: optional
+Description: Organize folders by month/year and file type
+ FolderSorter moves files and folders into YYYY-MM/<Category> folders using
+ each item's modification month and type. It supports one-command sorting,
+ an interactive guided mode, tree previews, and dry runs.
+
