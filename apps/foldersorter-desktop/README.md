@@ -36,10 +36,12 @@ apps/foldersorter-desktop/
     lib/                    api.ts (Tauri + mock), mock.ts, format.ts, categories.ts, icons.ts
   msix/
     AppxManifest.xml        manifest template with identity/version tokens
-    identity.json           Partner Center identity values (placeholders)
+    identity.json           Partner Center identity values
+  store-assets/             Store listing artwork (tile, hero, screenshots)
   scripts/
     generate-icons.mjs      draws the app icon and writes PNG/ICO/ICNS
     icon-art.mjs            shared PNG icon renderer
+    store-assets.mjs        renders store tile + hero art from icon-art.mjs
     package-msix.mjs        builds an unsigned Store MSIX + resources.pri
     bundle-msix.mjs         combines per-architecture MSIX into .msixbundle
     msix-tools.mjs          shared versions, MakeAppx/MakePri detection
@@ -84,7 +86,8 @@ Checks: `npm run check` (svelte-check) and `npm run build` (Vite).
 
 ## Windows MSIX / Microsoft Store
 
-The desktop app ships to the Microsoft Store as an unsigned MSIX package;
+The desktop app is available in the Microsoft Store at
+<https://apps.microsoft.com/detail/9PJG25TF89VM>. It ships as an unsigned MSIX package;
 Store certification re-signs it, so no local certificate or PFX is needed. It
 is a full-trust Win32 app (`runFullTrust` / `Windows.FullTrustApplication`,
 `Windows.Desktop`, minimum Windows 10 1809 build 17763), so it is not
@@ -149,31 +152,65 @@ exactly:
 ```json
 {
   "displayName": "FolderSorter",
-  "identityName": "<Package/Identity/Name>",
-  "publisher": "CN=<GUID from Package/Identity/Publisher>",
-  "publisherDisplayName": "<Package/Properties/PublisherDisplayName>"
+  "identityName": "VaakNote.FolderSorter",
+  "publisher": "CN=8002A245-7D89-42C8-90AF-845FBF3B9D79",
+  "publisherDisplayName": "VaakNote"
 }
 ```
 
-`publisher` is the full `CN=...` string shown in Partner Center.
+`publisher` is the full `CN=...` string shown in Partner Center. If the app is
+ever re-reserved under another name, update these values; `MSIX_IDENTITY_NAME`,
+`MSIX_PUBLISHER`, `MSIX_PUBLISHER_DISPLAY_NAME` and `MSIX_DISPLAY_NAME`
+environment variables override the JSON (the workflow maps repository
+variables of the same names).
 
-`MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER`, `MSIX_PUBLISHER_DISPLAY_NAME` and
-`MSIX_DISPLAY_NAME` environment variables override the JSON (the workflow maps
-repository variables of the same names). The committed file has `TODO-REPLACE`
-placeholders: packaging succeeds with a warning for local testing, but Partner
-Center will reject packages built with placeholder values.
+### Store listing assets
+
+`store-assets/` holds artwork ready for the Partner Center listing:
+
+| File | Partner Center field | Notes |
+| --- | --- | --- |
+| `tile-300x300.png` | Store logos (tile icon) | 300x300 PNG from `scripts/icon-art.mjs` |
+| `hero-1920x1080.png` | Hero / super hero art | 1920x1080 PNG, 16:9, no text or UI |
+| `screenshot-01-sort-plan.png` | Desktop screenshots | Preview plan before sorting |
+| `screenshot-02-sort-done.png` | Desktop screenshots | Completed sort with undo banner |
+| `screenshot-03-usage.png` | Desktop screenshots | Space usage by file category |
+| `screenshot-04-history.png` | Desktop screenshots | Undo journal run details |
+| `screenshot-05-settings.png` | Desktop screenshots | Defaults and shared CLI config |
+
+The tile and hero art are regenerated from the shared app mark with
+`node scripts/store-assets.mjs` (needs Edge or Chrome; set `BROWSER_PATH` if it
+is not in a standard location). The screenshots are captured from the real
+Tauri app (not browser mock mode) at 1500x1000, above the Store minimum of
+1366x768, in dark mode using demo files in `C:\Users\Public\FolderSorter Demo`.
+Partner Center requires at least one screenshot; upload up to 10 in the order
+above.
 
 ### Store submission
 
 1. Create a Partner Center account, reserve a unique app name, and complete the
    submission: pricing/availability, properties/category, age rating, Store
    listing (description, at least one screenshot at 1366x768 or 1920x1080,
-   support and privacy URLs). The app has no network access or telemetry.
+   support and privacy URLs). Upload the artwork above under **Store logos**,
+   **Hero art**, and **Desktop screenshots**. The app has no network access or
+   telemetry.
 2. Upload the `.msixbundle` from the bundle step, or the separate x64 and ARM64
    `.msix` packages, and submit for certification. The Store accepts `.msix`,
    `.msixbundle` and `.msixupload` and re-signs approved packages. Every later
    submission needs a higher package version.
-3. Keep the manifest display name (`FolderSorter` by default) aligned with the
+3. Package acceptance validation will warn that `runFullTrust` is a restricted
+   capability. This is expected for a full-trust Win32 app: `runFullTrust` is
+   required in the manifest (`Windows.FullTrustApplication`) and the warning does
+   not block submission. On the **Submission options** page, under **Restricted
+   capabilities**, explain why the app needs it, for example: "FolderSorter is a
+   full-trust Win32 desktop application that organizes folders the user selects
+   on their local disk. It needs runFullTrust to launch its native executable,
+   scan the chosen folders and move, rename or delete files and their metadata
+   with the user's normal permissions, and store its config/journal under the
+   user profile. It does not require administrator privileges." Microsoft
+   reviews this during certification (adding some time); once approved, updates
+   that declare no new restricted capabilities do not need to ask again.
+4. Keep the manifest display name (`FolderSorter` by default) aligned with the
    reserved Store name if you change it.
 
 Unsigned MSIX packages cannot be installed by double-clicking. To test a
